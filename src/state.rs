@@ -1,0 +1,2890 @@
+//! Application state and the transitions the UI triggers.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use rune::prefs::Prefs;
+use rune::{Image, ImageCache, Key, KeyEvent, Mark, MarkRange, TextEdit, Tx};
+
+use crate::format::{self, Format};
+use crate::i18n::{self, Lang, LangSetting, Strings};
+use crate::theme::ACCENT_COUNT;
+use crate::vault::{Command, Event, NoteMeta, SearchHit, VaultIo};
+use crate::wikilink;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Source,
+    Hybrid,
+    Preview,
+}
+
+impl Mode {
+    pub fn as_pref(self) -> &'static str {
+        match self {
+            Mode::Source => "source",
+            Mode::Hybrid => "hybrid",
+            Mode::Preview => "preview",
+        }
+    }
+
+    pub fn from_pref(value: &str) -> Mode {
+        match value {
+            "source" => Mode::Source,
+            "hybrid" => Mode::Hybrid,
+            _ => Mode::Preview,
+        }
+    }
+
+    pub fn toggle(self) -> Mode {
+        match self {
+            Mode::Source => Mode::Hybrid,
+            Mode::Hybrid => Mode::Preview,
+            Mode::Preview => Mode::Source,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeSetting {
+    System,
+    Light,
+    Dark,
+}
+
+impl ThemeSetting {
+    pub fn resolve(self, system_dark: bool) -> bool {
+        match self {
+            ThemeSetting::System => system_dark,
+            ThemeSetting::Light => false,
+            ThemeSetting::Dark => true,
+        }
+    }
+
+    pub fn as_pref(self) -> &'static str {
+        match self {
+            ThemeSetting::System => "system",
+            ThemeSetting::Light => "light",
+            ThemeSetting::Dark => "dark",
+        }
+    }
+
+    pub fn from_pref(value: Option<&str>) -> ThemeSetting {
+        match value {
+            Some("light") => ThemeSetting::Light,
+            Some("dark") => ThemeSetting::Dark,
+            _ => ThemeSetting::System,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FontChoice {
+    Sans,
+    Mono,
+}
+
+impl FontChoice {
+    pub fn as_pref(self) -> &'static str {
+        match self {
+            FontChoice::Sans => "sans",
+            FontChoice::Mono => "mono",
+        }
+    }
+
+    pub fn from_pref(value: Option<&str>) -> FontChoice {
+        match value {
+            Some("sans") => FontChoice::Sans,
+            _ => FontChoice::Mono,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Idle,
+    OpeningVault,
+    Reloading,
+    Notes(usize),
+    Saved,
+    NoteDeleted,
+    Copied,
+    Exporting,
+    Exported,
+}
+
+/// A row in the flattened file tree. Directories stay in `rows`; visibility depends on which
+/// ancestors are expanded.
+#[derive(Clone, Debug)]
+pub struct Row {
+    pub path: String,
+    pub name: String,
+    pub is_dir: bool,
+    pub depth: usize,
+    pub parent: Option<usize>,
+}
+
+pub struct Switcher {
+    pub query: TextEdit,
+}
+
+pub struct LinkPopup {
+    pub start: usize,
+    pub query: String,
+    pub selected: usize,
+}
+
+pub struct PaletteState {
+    pub query: TextEdit,
+    pub selected: usize,
+}
+
+pub struct SearchState {
+    pub query: TextEdit,
+    pub req: u64,
+    pub hits: Vec<SearchHit>,
+    pub selected: usize,
+    pub loading: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DragTarget {
+    Sidebar,
+    Panel,
+}
+
+pub struct ParkedTab {
+    pub editor: TextEdit,
+    pub mode: Mode,
+    pub dirty: bool,
+    pub edit_rev: u64,
+}
+
+#[derive(Clone)]
+pub enum MenuTarget {
+    Note(String),
+    Folder(String),
+    Vault,
+    Actions,
+}
+
+pub struct ContextMenu {
+    pub x: f32,
+    pub y: f32,
+    pub target: MenuTarget,
+}
+
+pub struct RenameDialog {
+    pub from: String,
+    pub value: TextEdit,
+}
+
+pub struct Confirm {
+    pub path: String,
+}
+
+pub struct TableEditor {
+    pub range: (usize, usize),
+    pub header: Vec<TextEdit>,
+    pub rows: Vec<Vec<TextEdit>>,
+}
+
+#[derive(Default)]
+pub struct NoteImage {
+    pub image: Option<Image>,
+    pub error: Option<String>,
+    pub ready: bool,
+}
+
+pub struct State {
+    pub io: VaultIo,
+    pub image_cache: Option<ImageCache>,
+    pub images: HashMap<String, NoteImage>,
+    pub prefs: Prefs,
+    pub root: Option<PathBuf>,
+    pub notes: Vec<NoteMeta>,
+    pub rows: Vec<Row>,
+    pub expanded: HashSet<String>,
+    pub current: Option<String>,
+    pub editor: TextEdit,
+    pub mode: Mode,
+    pub loading: bool,
+    pub dirty: bool,
+    pub edit_rev: u64,
+    pub open_req: u64,
+    pub switcher: Option<Switcher>,
+    pub link_popup: Option<LinkPopup>,
+    pub search: Option<SearchState>,
+    pub palette: Option<PaletteState>,
+    pub frontmatter_editor: Option<TextEdit>,
+    pub hybrid_active: Option<usize>,
+    pub hybrid_edit: TextEdit,
+    pub hybrid_range: (usize, usize),
+    pub table_editor: Option<TableEditor>,
+    pub graph_open: bool,
+    pub graph_global: bool,
+    pub vault_switcher: bool,
+    pub frontmatter_range: Option<(usize, usize)>,
+    pub history_back: Vec<String>,
+    pub history_forward: Vec<String>,
+    pub navigating: bool,
+    pub settings_open: bool,
+    pub lang_setting: LangSetting,
+    pub lang: Lang,
+    pub theme_setting: ThemeSetting,
+    pub accent: usize,
+    pub editor_font: FontChoice,
+    pub editor_font_name: Option<String>,
+    pub font_applied: bool,
+    pub system_fonts: Vec<(String, bool)>,
+    pub font_picker: bool,
+    pub font_query: TextEdit,
+    pub editor_size: f32,
+    pub line_numbers: bool,
+    pub wrap_lines: bool,
+    pub readable_width: bool,
+    pub zoom_accum: f32,
+    pub recent: Vec<String>,
+    pub status: Status,
+    pub error: Option<String>,
+    pub confirm: Option<Confirm>,
+    pub menu: Option<ContextMenu>,
+    pub rename: Option<RenameDialog>,
+    pub tabs: Vec<String>,
+    pub active_tab: usize,
+    pub parked: HashMap<String, ParkedTab>,
+    pub pinned: HashSet<String>,
+    pub icon_colors: HashMap<String, usize>,
+    pub new_tab_pending: bool,
+    pub sidebar_w: f32,
+    pub panel_w: f32,
+    pub last_note: Option<String>,
+    pub start_note: Option<String>,
+    pub pending_open: Option<PathBuf>,
+    pub demo: bool,
+    pub show_panel: bool,
+    pub show_sidebar: bool,
+    pub drop_hover: bool,
+    pub drag: Option<(DragTarget, f32)>,
+    pub system_dark: std::cell::Cell<bool>,
+    pub viewport: std::cell::Cell<(f32, f32)>,
+}
+
+fn rich_editor(text: impl Into<String>) -> TextEdit {
+    TextEdit::new(text).rich().allow_color(true)
+}
+
+pub fn init() -> State {
+    #[cfg(test)]
+    let prefs = Prefs::memory();
+    #[cfg(not(test))]
+    let prefs = Prefs::open("dev.kyanote.app");
+
+    let lang_setting = LangSetting::from_pref(prefs.get::<String>("language").as_deref());
+    let theme_setting = ThemeSetting::from_pref(prefs.get::<String>("theme").as_deref());
+    let accent = prefs
+        .get::<usize>("accent")
+        .unwrap_or(0)
+        .min(ACCENT_COUNT - 1);
+    let editor_font = FontChoice::from_pref(prefs.get::<String>("editor_font").as_deref());
+    let editor_font_name = prefs
+        .get::<String>("editor_font_name")
+        .filter(|name| !name.trim().is_empty());
+    let line_numbers = prefs.get::<bool>("line_numbers").unwrap_or(true);
+    let wrap_lines = prefs.get::<bool>("wrap_lines").unwrap_or(!line_numbers);
+    let readable_width = prefs.get::<bool>("readable_width").unwrap_or(true);
+    let mode = prefs
+        .get::<String>("mode")
+        .as_deref()
+        .map(Mode::from_pref)
+        .unwrap_or(if line_numbers {
+            Mode::Source
+        } else {
+            Mode::Preview
+        });
+    let editor_size = prefs
+        .get::<f32>("editor_size")
+        .unwrap_or(15.0)
+        .clamp(10.0, 28.0)
+        .round();
+    let recent = prefs.get::<Vec<String>>("recent").unwrap_or_default();
+    let last = prefs
+        .get::<String>("last_vault")
+        .filter(|p| Path::new(p).is_dir())
+        .map(PathBuf::from);
+    let (cli_vault, start_note) = match cli_target() {
+        Some((root, note)) => (Some(root), Some(note)),
+        None => (None, None),
+    };
+    let last_note = prefs.get::<String>("last_note");
+    let sidebar_w = prefs
+        .get::<f32>("sidebar_w")
+        .unwrap_or(248.0)
+        .clamp(180.0, 420.0);
+    let show_panel = prefs.get::<bool>("show_panel").unwrap_or(true);
+    let show_sidebar = prefs.get::<bool>("show_sidebar").unwrap_or(true);
+    let panel_w = prefs
+        .get::<f32>("panel_w")
+        .unwrap_or(250.0)
+        .clamp(190.0, 420.0);
+
+    State {
+        io: VaultIo::new(),
+        image_cache: None,
+        images: HashMap::new(),
+        prefs,
+        root: None,
+        notes: Vec::new(),
+        rows: Vec::new(),
+        expanded: HashSet::new(),
+        current: None,
+        editor: rich_editor(""),
+        mode,
+        loading: false,
+        dirty: false,
+        edit_rev: 0,
+        open_req: 0,
+        switcher: None,
+        link_popup: None,
+        search: None,
+        palette: None,
+        frontmatter_editor: None,
+        frontmatter_range: None,
+        hybrid_active: None,
+        hybrid_edit: rich_editor(""),
+        hybrid_range: (0, 0),
+        table_editor: None,
+        graph_open: false,
+        graph_global: false,
+        vault_switcher: false,
+        history_back: Vec::new(),
+        history_forward: Vec::new(),
+        navigating: false,
+        settings_open: false,
+        lang_setting,
+        lang: lang_setting.resolve(),
+        theme_setting,
+        accent,
+        editor_font,
+        editor_font_name,
+        font_applied: false,
+        system_fonts: Vec::new(),
+        font_picker: false,
+        font_query: TextEdit::new(""),
+        editor_size,
+        line_numbers,
+        wrap_lines,
+        readable_width,
+        zoom_accum: 0.0,
+        recent,
+        status: Status::Idle,
+        error: None,
+        confirm: None,
+        menu: None,
+        rename: None,
+        tabs: Vec::new(),
+        active_tab: 0,
+        parked: HashMap::new(),
+        pinned: HashSet::new(),
+        icon_colors: HashMap::new(),
+        new_tab_pending: false,
+        sidebar_w,
+        panel_w,
+        last_note,
+        start_note,
+        pending_open: cli_vault.or(last),
+        demo: false,
+        show_panel,
+        show_sidebar,
+        drop_hover: false,
+        drag: None,
+        system_dark: std::cell::Cell::new(false),
+        viewport: std::cell::Cell::new((1180.0, 760.0)),
+    }
+}
+
+pub fn setup(s: &mut State, wake: rune::Waker) {
+    s.image_cache = Some(ImageCache::new(wake.clone()));
+    s.io.spawn(wake);
+    if !s.demo
+        && let Some(root) = s.pending_open.take()
+    {
+        s.status = Status::OpeningVault;
+        s.io.send(Command::OpenVault(root));
+    }
+}
+
+pub fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
+    if !s.font_applied {
+        s.apply_font(tx);
+        s.font_applied = true;
+    }
+    let mut changed = false;
+    let mut events = Vec::new();
+    while let Some(event) = s.io.try_recv() {
+        events.push(event);
+    }
+    for event in events {
+        s.apply(event, tx);
+        changed = true;
+    }
+    for entry in s.images.values_mut() {
+        if let Some(image) = &entry.image {
+            let ready = image.is_ready();
+            if ready != entry.ready {
+                entry.ready = ready;
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
+pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.rename.is_some() || s.confirm.is_some() {
+        if ev.key == Key::Escape {
+            s.rename = None;
+            s.confirm = None;
+            s.font_picker = false;
+            s.frontmatter_editor = None;
+            s.table_editor = None;
+            s.hybrid_active = None;
+            return true;
+        }
+        return false;
+    }
+    if ev.is_command('t') {
+        s.new_note();
+        return true;
+    }
+    if ev.is_command('w') {
+        s.close_active_tab(tx);
+        return true;
+    }
+    if ev.is_command('p') {
+        s.open_palette();
+        return true;
+    }
+    if ev.is_command('d') && ev.mods.shift {
+        s.open_daily_note(tx);
+        return true;
+    }
+    if ev.is_command('[') || (ev.key == Key::Left && ev.mods.alt) {
+        s.go_back(tx);
+        return true;
+    }
+    if ev.is_command(']') || (ev.key == Key::Right && ev.mods.alt) {
+        s.go_forward(tx);
+        return true;
+    }
+    if ev.is_command('j') && ev.mods.shift {
+        s.format_json(tx);
+        return true;
+    }
+    if ev.is_command('f') && ev.mods.shift {
+        s.open_search();
+        return true;
+    }
+    if ev.is_command('o') {
+        s.open_switcher();
+        return true;
+    }
+    if ev.is_command('n') {
+        s.new_note();
+        return true;
+    }
+    if ev.is_command('s') {
+        s.save_now();
+        return true;
+    }
+    if ev.is_command('e') {
+        s.set_mode(s.mode.toggle());
+        return true;
+    }
+    if ev.is_command('b') && ev.mods.shift {
+        s.toggle_sidebar();
+        return true;
+    }
+    if ev.is_command('b') {
+        s.toggle_panel();
+        return true;
+    }
+    if ev.is_command('r') {
+        s.rescan();
+        return true;
+    }
+    if ev.is_command(',') {
+        s.open_settings();
+        return true;
+    }
+    match ev.key {
+        Key::Escape if s.switcher.is_some() || s.settings_open || s.search.is_some() => {
+            s.switcher = None;
+            s.settings_open = false;
+            s.search = None;
+            s.palette = None;
+            s.vault_switcher = false;
+            return true;
+        }
+        _ => {}
+    }
+    let _ = tx;
+    false
+}
+
+impl State {
+    pub fn t(&self) -> &'static Strings {
+        i18n::strings(self.lang)
+    }
+
+    pub fn dark(&self, system_dark: bool) -> bool {
+        self.theme_setting.resolve(system_dark)
+    }
+
+    pub fn status_text(&self) -> String {
+        let t = self.t();
+        match self.status {
+            Status::Idle => String::new(),
+            Status::OpeningVault => t.opening_vault.into(),
+            Status::Reloading => t.rereading_vault.into(),
+            Status::Notes(n) => format!("{n} {}", t.notes),
+            Status::Saved => t.saved.into(),
+            Status::NoteDeleted => t.note_deleted.into(),
+            Status::Copied => t.copied.into(),
+            Status::Exporting => t.exporting.into(),
+            Status::Exported => t.exported.into(),
+        }
+    }
+
+    pub fn set_language(&mut self, setting: LangSetting) {
+        self.lang_setting = setting;
+        self.lang = setting.resolve();
+        let _ = self.prefs.set("language", setting.as_pref());
+    }
+
+    pub fn set_theme(&mut self, setting: ThemeSetting) {
+        self.theme_setting = setting;
+        let _ = self.prefs.set("theme", setting.as_pref());
+        self.highlight_editor();
+    }
+
+    pub fn toggle_panel(&mut self) {
+        self.show_panel = !self.show_panel;
+        let _ = self.prefs.set("show_panel", &self.show_panel);
+    }
+
+    pub fn toggle_sidebar(&mut self) {
+        self.show_sidebar = !self.show_sidebar;
+        let _ = self.prefs.set("show_sidebar", &self.show_sidebar);
+    }
+
+    pub fn toggle_theme(&mut self) {
+        let dark = self.dark(self.system_dark.get());
+        self.set_theme(if dark {
+            ThemeSetting::Light
+        } else {
+            ThemeSetting::Dark
+        });
+    }
+
+    pub fn set_accent(&mut self, index: usize) {
+        self.accent = index.min(ACCENT_COUNT - 1);
+        let _ = self.prefs.set("accent", &self.accent);
+    }
+
+    pub fn set_editor_font(&mut self, font: FontChoice) {
+        self.editor_font = font;
+        self.editor_font_name = None;
+        self.font_picker = false;
+        self.font_applied = false;
+        let _ = self.prefs.set("editor_font", font.as_pref());
+        let _ = self.prefs.remove("editor_font_name");
+    }
+
+    pub fn apply_font(&self, tx: &mut Tx) {
+        let name = self
+            .editor_font_name
+            .clone()
+            .unwrap_or_else(|| "Inter".into());
+        tx.set_font_families(name, "ui-monospace");
+    }
+
+    pub fn open_font_picker(&mut self) {
+        if self.system_fonts.is_empty() {
+            let mut fonts: Vec<(String, bool)> = rune::text::installed_families()
+                .iter()
+                .map(|family| (family.name().to_string(), family.monospace()))
+                .collect();
+            fonts.sort_by_key(|(name, _)| name.to_lowercase());
+            self.system_fonts = fonts;
+        }
+        self.font_query = TextEdit::new("");
+        self.font_picker = true;
+    }
+
+    pub fn choose_system_font(&mut self, name: String) {
+        self.editor_font_name = Some(name.clone());
+        self.font_picker = false;
+        self.font_applied = false;
+        let _ = self.prefs.set("editor_font_name", &name);
+    }
+
+    pub fn filtered_fonts(&self) -> Vec<&(String, bool)> {
+        let query = self.font_query.text.trim().to_lowercase();
+        self.system_fonts
+            .iter()
+            .filter(|(name, _)| query.is_empty() || name.to_lowercase().contains(&query))
+            .take(200)
+            .collect()
+    }
+
+    pub fn font_label(&self) -> String {
+        self.editor_font_name
+            .clone()
+            .unwrap_or_else(|| match self.editor_font {
+                FontChoice::Sans => self.t().font_sans.to_string(),
+                FontChoice::Mono => self.t().font_mono.to_string(),
+            })
+    }
+
+    pub fn bump_editor_size(&mut self, delta: f32) {
+        self.editor_size = (self.editor_size + delta).clamp(10.0, 28.0);
+        let _ = self.prefs.set("editor_size", &self.editor_size);
+    }
+
+    pub fn toggle_line_numbers(&mut self) {
+        self.line_numbers = !self.line_numbers;
+        // The numbered gutter is one row per source line, so it cannot follow soft wraps.
+        if self.line_numbers {
+            self.wrap_lines = false;
+            let _ = self.prefs.set("wrap_lines", &self.wrap_lines);
+            // Numbers are drawn in the source gutter; sitting in Preview would look like the
+            // setting did nothing.
+            self.set_mode(Mode::Source);
+        }
+        let _ = self.prefs.set("line_numbers", &self.line_numbers);
+    }
+
+    pub fn toggle_wrap_lines(&mut self) {
+        self.wrap_lines = !self.wrap_lines;
+        if self.wrap_lines {
+            self.line_numbers = false;
+            let _ = self.prefs.set("line_numbers", &self.line_numbers);
+        }
+        let _ = self.prefs.set("wrap_lines", &self.wrap_lines);
+    }
+
+    pub fn toggle_readable_width(&mut self) {
+        self.readable_width = !self.readable_width;
+        let _ = self.prefs.set("readable_width", &self.readable_width);
+    }
+
+    /// Font size from a wheel gesture: accumulate small trackpad deltas so one step is one
+    /// deliberate gesture, not every event.
+    pub fn zoom_by_wheel(&mut self, dy: f32, precise: bool) {
+        self.zoom_accum += dy;
+        let step = if precise { 24.0 } else { 1.0 };
+        if self.zoom_accum.abs() >= step {
+            let delta = if self.zoom_accum > 0.0 { -1.0 } else { 1.0 };
+            self.bump_editor_size(delta);
+            self.zoom_accum = 0.0;
+        }
+    }
+
+    pub fn open_settings(&mut self) {
+        self.switcher = None;
+        self.settings_open = true;
+    }
+
+    pub fn open_vault_switcher(&mut self) {
+        self.vault_switcher = true;
+        self.menu = None;
+        self.switcher = None;
+        self.search = None;
+        self.palette = None;
+    }
+
+    pub fn remove_vault(&mut self, path: &str) {
+        self.recent.retain(|entry| entry != path);
+        let _ = self.prefs.set("recent", &self.recent);
+        let current = self
+            .root
+            .as_ref()
+            .is_some_and(|root| root.display().to_string() == path);
+        if current {
+            self.io.send(Command::CloseVault);
+            self.root = None;
+            self.notes.clear();
+            self.rows.clear();
+            self.tabs.clear();
+            self.parked.clear();
+            self.current = None;
+            self.editor = rich_editor("");
+            self.history_back.clear();
+            self.history_forward.clear();
+            self.status = Status::Idle;
+            if self.prefs.get::<String>("last_vault").as_deref() == Some(path) {
+                let _ = self.prefs.remove("last_vault");
+            }
+        }
+        self.vault_switcher = false;
+    }
+
+    pub fn remove_current_vault(&mut self) {
+        if let Some(root) = &self.root {
+            let path = root.display().to_string();
+            self.remove_vault(&path);
+        }
+    }
+
+    pub fn open_vault(&mut self, path: PathBuf) {
+        self.status = Status::OpeningVault;
+        self.error = None;
+        self.io.send(Command::OpenVault(path));
+    }
+
+    pub fn save_layout(&mut self) {
+        let _ = self.prefs.set("sidebar_w", &self.sidebar_w);
+        let _ = self.prefs.set("panel_w", &self.panel_w);
+    }
+
+    pub fn rescan(&mut self) {
+        self.status = Status::Reloading;
+        self.io.send(Command::Rescan);
+    }
+
+    pub fn open_note(&mut self, path: &str, tx: &mut Tx) {
+        self.record_history(path);
+        if let Some(index) = self.tabs.iter().position(|tab| tab == path) {
+            self.activate_tab(index, tx);
+            return;
+        }
+        if self.tabs.is_empty() {
+            self.tabs.push(path.to_string());
+            self.active_tab = 0;
+            self.restore_path(path, tx);
+            return;
+        }
+        let previous = self.park_active();
+        self.tabs[self.active_tab] = path.to_string();
+        if let Some(previous) = previous {
+            self.parked.remove(&previous);
+        }
+        self.restore_path(path, tx);
+    }
+
+    pub fn open_note_in_new_tab(&mut self, path: &str, tx: &mut Tx) {
+        self.record_history(path);
+        if let Some(index) = self.tabs.iter().position(|tab| tab == path) {
+            self.activate_tab(index, tx);
+            return;
+        }
+        self.park_active();
+        self.tabs.push(path.to_string());
+        self.active_tab = self.tabs.len() - 1;
+        self.restore_path(path, tx);
+    }
+
+    pub fn activate_tab(&mut self, index: usize, tx: &mut Tx) {
+        if index >= self.tabs.len() {
+            return;
+        }
+        let target = self.tabs[index].clone();
+        if self.current.as_deref() == Some(target.as_str()) && !self.loading {
+            self.active_tab = index;
+            tx.focus("editor", false);
+            return;
+        }
+        self.park_active();
+        self.active_tab = index;
+        self.restore_path(&target, tx);
+    }
+
+    fn park_active(&mut self) -> Option<String> {
+        let path = self.current.clone()?;
+        if self.loading {
+            return Some(path);
+        }
+        self.parked.insert(
+            path.clone(),
+            ParkedTab {
+                editor: self.editor.clone(),
+                mode: self.mode,
+                dirty: self.dirty,
+                edit_rev: self.edit_rev,
+            },
+        );
+        Some(path)
+    }
+
+    fn restore_path(&mut self, path: &str, tx: &mut Tx) {
+        self.current = Some(path.to_string());
+        self.menu = None;
+        self.confirm = None;
+        self.rename = None;
+        self.link_popup = None;
+        if let Some(tab) = self.parked.remove(path) {
+            self.editor = tab.editor;
+            self.mode = tab.mode;
+            self.dirty = tab.dirty;
+            self.edit_rev = tab.edit_rev;
+            self.loading = false;
+            self.status = if tab.dirty {
+                Status::Idle
+            } else {
+                Status::Saved
+            };
+        } else {
+            self.open_req += 1;
+            self.loading = true;
+            self.io.send(Command::Read {
+                path: path.to_string(),
+                req: self.open_req,
+            });
+        }
+        tx.focus("editor", false);
+    }
+
+    pub fn close_tab(&mut self, index: usize, tx: &mut Tx) {
+        if index >= self.tabs.len() {
+            return;
+        }
+        let path = self.tabs.remove(index);
+        self.parked.remove(&path);
+        if self.tabs.is_empty() {
+            self.active_tab = 0;
+            self.current = None;
+            self.editor = rich_editor("");
+            self.loading = false;
+            self.dirty = false;
+            self.confirm = None;
+            if self.prefs.get::<String>("last_note").as_deref() == Some(path.as_str()) {
+                let _ = self.prefs.remove("last_note");
+            }
+            return;
+        }
+        if index < self.active_tab {
+            self.active_tab -= 1;
+        }
+        if self.active_tab >= self.tabs.len() {
+            self.active_tab = self.tabs.len() - 1;
+        }
+        if self.current.as_deref() == Some(path.as_str()) {
+            self.current = None;
+            let target = self.tabs[self.active_tab].clone();
+            self.restore_path(&target, tx);
+        }
+    }
+
+    pub fn move_tab(&mut self, from: usize, to: usize) {
+        if from >= self.tabs.len() || to >= self.tabs.len() || from == to {
+            return;
+        }
+        let path = self.tabs.remove(from);
+        self.tabs.insert(to, path);
+        if self.active_tab == from {
+            self.active_tab = to;
+        } else if from < self.active_tab && to >= self.active_tab {
+            self.active_tab -= 1;
+        } else if from > self.active_tab && to <= self.active_tab {
+            self.active_tab += 1;
+        }
+    }
+
+    pub fn close_active_tab(&mut self, tx: &mut Tx) {
+        self.close_tab(self.active_tab, tx);
+    }
+
+    fn record_history(&mut self, target: &str) {
+        if self.navigating {
+            return;
+        }
+        let Some(current) = self.current.clone() else {
+            return;
+        };
+        if current == target {
+            return;
+        }
+        if self.history_back.last() != Some(&current) {
+            self.history_back.push(current);
+        }
+        self.history_forward.clear();
+    }
+
+    pub fn go_back(&mut self, tx: &mut Tx) {
+        let Some(target) = self.history_back.pop() else {
+            return;
+        };
+        if let Some(current) = self.current.clone() {
+            self.history_forward.push(current);
+        }
+        self.navigating = true;
+        self.open_note(&target, tx);
+        self.navigating = false;
+    }
+
+    pub fn go_forward(&mut self, tx: &mut Tx) {
+        let Some(target) = self.history_forward.pop() else {
+            return;
+        };
+        if let Some(current) = self.current.clone() {
+            self.history_back.push(current);
+        }
+        self.navigating = true;
+        self.open_note(&target, tx);
+        self.navigating = false;
+    }
+
+    pub fn open_daily_note(&mut self, _tx: &mut Tx) {
+        if self.root.is_none() {
+            return;
+        }
+        let name = format!("{}/{}", self.t().daily_folder, today_string());
+        self.new_tab_pending = true;
+        self.open_req += 1;
+        self.loading = true;
+        self.current = None;
+        self.io.send(Command::Ensure {
+            name,
+            template: "Plantillas/Diaria.md".into(),
+            req: self.open_req,
+        });
+    }
+
+    pub fn open_palette(&mut self) {
+        self.settings_open = false;
+        self.switcher = None;
+        self.search = None;
+        self.menu = None;
+        self.palette = Some(PaletteState {
+            query: TextEdit::new(""),
+            selected: 0,
+        });
+    }
+
+    pub fn palette_items(&self) -> Vec<crate::commands::Command> {
+        let Some(palette) = &self.palette else {
+            return Vec::new();
+        };
+        let query = palette.query.text.trim().to_lowercase();
+        if query.is_empty() {
+            return self.commands().into_iter().take(40).collect();
+        }
+        let mut scored: Vec<(i32, crate::commands::Command)> = self
+            .commands()
+            .into_iter()
+            .filter_map(|command| {
+                fuzzy_score(&query, &command.label.to_lowercase()).map(|score| (score, command))
+            })
+            .collect();
+        scored.sort_by_key(|(score, command)| (-*score, command.label.to_lowercase()));
+        scored
+            .into_iter()
+            .take(40)
+            .map(|(_, command)| command)
+            .collect()
+    }
+
+    pub fn palette_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        let Some(palette) = &self.palette else {
+            return false;
+        };
+        let count = self.palette_items().len();
+        match ev.key {
+            Key::Escape => {
+                self.palette = None;
+                true
+            }
+            Key::Up | Key::Down if count > 0 => {
+                if let Some(palette) = &mut self.palette {
+                    palette.selected = if ev.key == Key::Up {
+                        (palette.selected + count - 1) % count
+                    } else {
+                        (palette.selected + 1) % count
+                    };
+                }
+                true
+            }
+            Key::Enter if count > 0 => {
+                let index = palette.selected.min(count - 1);
+                let id = self.palette_items().get(index).map(|command| command.id);
+                if let Some(id) = id {
+                    self.palette = None;
+                    self.run_command(id, tx);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn import_files(&mut self, paths: &[PathBuf], _tx: &mut Tx) {
+        if self.root.is_none() || paths.is_empty() {
+            return;
+        }
+        self.io.send(Command::ImportFiles {
+            paths: paths.to_vec(),
+        });
+        self.drop_hover = false;
+    }
+
+    pub fn open_graph(&mut self, global: bool) {
+        self.graph_open = true;
+        self.graph_global = global;
+    }
+
+    pub fn graph_nodes(&self) -> Vec<&NoteMeta> {
+        if self.graph_global {
+            return self.notes.iter().take(48).collect();
+        }
+        let Some(current) = self.current_meta() else {
+            return Vec::new();
+        };
+        let mut nodes: Vec<&NoteMeta> = vec![current];
+        for note in self.backlinks() {
+            if !nodes.iter().any(|node| node.path == note.path) {
+                nodes.push(note);
+            }
+        }
+        for note in self.outgoing() {
+            if !nodes.iter().any(|node| node.path == note.path) {
+                nodes.push(note);
+            }
+        }
+        nodes
+    }
+
+    fn note_title(&self) -> String {
+        self.current
+            .as_ref()
+            .map(|path| {
+                path.rsplit('/')
+                    .next()
+                    .unwrap_or(path)
+                    .trim_end_matches(".md")
+                    .to_string()
+            })
+            .unwrap_or_else(|| "Kyanote".into())
+    }
+
+    fn html_document(&self) -> (String, String) {
+        let source = crate::frontmatter::parse(&self.editor.text)
+            .map(|front| &self.editor.text[front.range.end..])
+            .unwrap_or(&self.editor.text);
+        let markdown = wikilink::to_markdown(source);
+        let root = self.root.clone();
+        let note = self.current.clone().unwrap_or_default();
+        let parser = pulldown_cmark::Parser::new_ext(&markdown, pulldown_cmark::Options::all())
+            .map(|event| match event {
+                pulldown_cmark::Event::Start(pulldown_cmark::Tag::Image {
+                    link_type,
+                    dest_url,
+                    title,
+                    id,
+                }) => {
+                    let dest = resolve_export_image(root.as_deref(), &note, &dest_url);
+                    pulldown_cmark::Event::Start(pulldown_cmark::Tag::Image {
+                        link_type,
+                        dest_url: dest.into(),
+                        title,
+                        id,
+                    })
+                }
+                other => other,
+            });
+        let mut body = String::new();
+        pulldown_cmark::html::push_html(&mut body, parser);
+        let title = self.note_title();
+        let document = format!(
+            "<!doctype html>\n<html lang=\"es\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{title}</title>\n<style>\
+:root{{color-scheme:dark light}}\
+body{{margin:0;background:#1b1c1f;color:#ececef;font:16px/1.65 system-ui,-apple-system,sans-serif}}\
+article{{max-width:760px;margin:0 auto;padding:48px 24px}}\
+h1,h2,h3,h4,h5,h6{{line-height:1.25;margin:1.4em 0 .55em}}\
+p{{margin:0 0 1em}}\
+a{{color:#6fd3e8}}\
+pre{{background:#26282c;padding:14px;border-radius:8px;overflow:auto}}\
+code{{font-family:ui-monospace,SFMono-Regular,monospace}}\
+img{{max-width:100%;border-radius:8px}}\
+blockquote{{border-left:3px solid #4a4d55;margin-left:0;padding-left:16px;color:#b7b8c0}}\
+table{{border-collapse:collapse;margin:1em 0}}\
+th,td{{border:1px solid #3a3d44;padding:5px 10px;text-align:left}}\
+th{{background:#26282c}}\
+hr{{border:0;border-top:1px solid #3a3d44;margin:2em 0}}\
+@media print{{\
+@page{{size:A4;margin:18mm}}\
+body{{background:#fff;color:#111;font-size:11.5pt}}\
+article{{max-width:none;margin:0;padding:0}}\
+h1,h2,h3,h4,h5,h6{{color:#111}}\
+a{{color:#1a56b0}}\
+pre{{background:#f5f5f6;border:1px solid #d9d9dd;color:#111}}\
+code{{color:#111}}\
+blockquote{{border-color:#bbb;color:#444}}\
+th,td{{border-color:#bbb}}\
+th{{background:#f0f0f2}}\
+hr{{border-color:#ccc}}\
+}}\
+</style>\n</head>\n<body>\n<article>\n{body}</article>\n</body>\n</html>\n",
+            title = title,
+            body = body
+        );
+        (title, document)
+    }
+
+    /// Export the raw Markdown exactly as it is on disk.
+    pub fn export_markdown(&mut self, tx: &mut Tx) {
+        let title = self.note_title();
+        let document = self.editor.text.clone();
+        let options = rune::FileDialogOptions {
+            title: self.t().export_md.into(),
+            file_name: Some(format!("{title}.md")),
+            filters: vec![("Markdown".into(), vec!["md".into()])],
+            ..Default::default()
+        };
+        tx.save_file(options, move |s: &mut State, result, _| {
+            if let Ok(Some(path)) = result {
+                s.status = Status::Exporting;
+                s.io.send(Command::WriteExternal {
+                    path,
+                    text: document.clone(),
+                });
+            }
+        });
+    }
+
+    pub fn export_html(&mut self, tx: &mut Tx) {
+        let (title, document) = self.html_document();
+        let options = rune::FileDialogOptions {
+            title: self.t().export_html.into(),
+            file_name: Some(format!("{title}.html")),
+            filters: vec![("HTML".into(), vec!["html".into()])],
+            ..Default::default()
+        };
+        tx.save_file(options, move |s: &mut State, result, _| {
+            if let Ok(Some(path)) = result {
+                s.status = Status::Exporting;
+                s.io.send(Command::WriteExternal {
+                    path,
+                    text: document.clone(),
+                });
+            }
+        });
+    }
+
+    pub fn export_pdf(&mut self, tx: &mut Tx) {
+        let (title, document) = self.html_document();
+        let options = rune::FileDialogOptions {
+            title: self.t().export_pdf.into(),
+            file_name: Some(format!("{title}.pdf")),
+            filters: vec![("PDF".into(), vec!["pdf".into()])],
+            ..Default::default()
+        };
+        tx.save_file(options, move |s: &mut State, result, _| {
+            if let Ok(Some(path)) = result {
+                s.status = Status::Exporting;
+                s.io.send(Command::ExportPdf {
+                    html: document.clone(),
+                    path,
+                });
+            }
+        });
+    }
+
+    pub fn set_mode(&mut self, mode: Mode) {
+        self.mode = mode;
+        let _ = self.prefs.set("mode", mode.as_pref());
+        self.link_popup = None;
+        if mode != Mode::Hybrid {
+            self.hybrid_active = None;
+        }
+    }
+
+    pub fn activate_hybrid(&mut self, index: usize, range: std::ops::Range<usize>, tx: &mut Tx) {
+        if crate::table::is_table(&self.editor.text[range.clone()]) {
+            self.open_table_editor(range);
+            return;
+        }
+        let source = self.editor.text[range.clone()].to_string();
+        let mut edit = rich_editor(source);
+        edit.set_caret(edit.text.len());
+        self.hybrid_edit = edit;
+        self.hybrid_range = (range.start, range.end);
+        self.hybrid_active = Some(index);
+        tx.focus("hybrid-editor", false);
+    }
+
+    pub fn hybrid_changed(&mut self) {
+        let (start, end) = self.hybrid_range;
+        if end > self.editor.text.len() {
+            return;
+        }
+        let text = self.hybrid_edit.text.clone();
+        self.editor.undo_group(|editor| {
+            editor.set_selection(start, end);
+            editor.insert(&text);
+        });
+        self.hybrid_range = (start, start + text.len());
+        self.on_text_changed();
+    }
+
+    pub fn close_hybrid(&mut self) {
+        self.hybrid_active = None;
+    }
+
+    pub fn open_table_editor(&mut self, range: std::ops::Range<usize>) {
+        let Some(table) = crate::table::parse(&self.editor.text[range.clone()]) else {
+            return;
+        };
+        let columns = table.header.len().max(1);
+        let header = table
+            .header
+            .iter()
+            .map(|cell| TextEdit::new(cell.clone()))
+            .collect::<Vec<_>>();
+        let mut rows = Vec::new();
+        for row in &table.rows {
+            let mut cells = Vec::new();
+            for index in 0..columns {
+                cells.push(TextEdit::new(row.get(index).cloned().unwrap_or_default()));
+            }
+            rows.push(cells);
+        }
+        self.table_editor = Some(TableEditor {
+            range: (range.start, range.end),
+            header,
+            rows,
+        });
+    }
+
+    pub fn edit_table_at_cursor(&mut self) {
+        let (anchor, _) = self.editor.range();
+        let source = crate::frontmatter::parse(&self.editor.text)
+            .map(|front| &self.editor.text[front.range.end..])
+            .unwrap_or(&self.editor.text);
+        let base = self.editor.text.len() - source.len();
+        for range in crate::blocks::ranges(source) {
+            let absolute = base + range.start..base + range.end;
+            if absolute.start <= anchor
+                && anchor <= absolute.end
+                && crate::table::is_table(&self.editor.text[absolute.clone()])
+            {
+                self.open_table_editor(absolute);
+                return;
+            }
+        }
+    }
+
+    pub fn save_table(&mut self, tx: &mut Tx) {
+        let Some(editor) = self.table_editor.take() else {
+            return;
+        };
+        let header: Vec<String> = editor.header.iter().map(|cell| cell.text.clone()).collect();
+        let rows: Vec<Vec<String>> = editor
+            .rows
+            .iter()
+            .map(|row| row.iter().map(|cell| cell.text.clone()).collect())
+            .collect();
+        let text = crate::table::render(&header, &rows);
+        let (start, end) = editor.range;
+        self.editor.undo_group(|editor| {
+            editor.set_selection(start, end);
+            editor.insert(&text);
+            editor.set_caret(start + text.len());
+        });
+        self.on_text_changed();
+        tx.focus(
+            if self.mode == Mode::Hybrid {
+                "hybrid-editor"
+            } else {
+                "editor"
+            },
+            false,
+        );
+    }
+
+    pub fn open_frontmatter_editor(&mut self) {
+        let front = crate::frontmatter::parse(&self.editor.text);
+        self.frontmatter_range = front
+            .as_ref()
+            .map(|front| (front.range.start, front.range.end));
+        let yaml = front.map(|front| front.yaml).unwrap_or_default();
+        let mut edit = TextEdit::new(yaml);
+        edit.set_caret(edit.text.len());
+        self.frontmatter_editor = Some(edit);
+    }
+
+    pub fn save_frontmatter(&mut self, tx: &mut Tx) {
+        let Some(edit) = self.frontmatter_editor.take() else {
+            return;
+        };
+        let block = crate::frontmatter::block(&edit.text);
+        let (start, end) = self.frontmatter_range.take().unwrap_or((0, 0));
+        self.editor.undo_group(|editor| {
+            editor.set_selection(start, end);
+            editor.insert(&block);
+            editor.set_caret(start + block.len());
+        });
+        self.on_text_changed();
+        tx.focus("editor", false);
+    }
+
+    pub fn current_frontmatter(&self) -> crate::frontmatter::Frontmatter {
+        crate::frontmatter::parse(&self.editor.text).unwrap_or(crate::frontmatter::Frontmatter {
+            range: 0..0,
+            yaml: String::new(),
+            fields: Vec::new(),
+        })
+    }
+
+    pub fn open_menu(&mut self, x: f32, y: f32, target: MenuTarget) {
+        self.menu = Some(ContextMenu { x, y, target });
+    }
+
+    pub fn path_full(&self, path: &str) -> Option<PathBuf> {
+        let root = self.root.as_ref()?;
+        Some(root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR)))
+    }
+
+    pub fn copy_path(&mut self, path: &str, tx: &mut Tx) {
+        if let Some(full) = self.path_full(path) {
+            tx.copy(full.display().to_string());
+            self.status = Status::Copied;
+        }
+    }
+
+    pub fn reveal_path(&mut self, path: &str, tx: &mut Tx) {
+        if let Some(full) = self.path_full(path)
+            && let Err(err) = tx.reveal_path(&full)
+        {
+            self.error = Some(err.to_string());
+        }
+        self.menu = None;
+    }
+
+    pub fn open_in_new_window(&mut self, path: &str) {
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        let Ok(executable) = std::env::current_exe() else {
+            self.error = Some("No se pudo ubicar el ejecutable de Kyanote".into());
+            return;
+        };
+        if let Err(err) = std::process::Command::new(executable)
+            .arg("--vault")
+            .arg(&root)
+            .arg("--note")
+            .arg(path)
+            .arg("--new-instance")
+            .spawn()
+        {
+            self.error = Some(format!("No se pudo abrir otra ventana: {err}"));
+        }
+        self.menu = None;
+    }
+
+    pub fn request_delete(&mut self, path: &str) {
+        self.menu = None;
+        self.confirm = Some(Confirm {
+            path: path.to_string(),
+        });
+    }
+
+    pub fn confirm_delete(&mut self) {
+        if let Some(confirm) = self.confirm.take() {
+            self.io.send(Command::Delete { path: confirm.path });
+        }
+    }
+
+    pub fn start_rename(&mut self, path: &str) {
+        self.menu = None;
+        let value = path.trim_end_matches(".md").to_string();
+        let mut input = TextEdit::new(&value);
+        input.set_caret(value.len());
+        self.rename = Some(RenameDialog {
+            from: path.to_string(),
+            value: input,
+        });
+    }
+
+    pub fn submit_rename(&mut self) {
+        let Some(dialog) = self.rename.take() else {
+            return;
+        };
+        let to = dialog.value.text.trim().trim_end_matches(".md").to_string();
+        if to.is_empty() || to == dialog.from.trim_end_matches(".md") {
+            return;
+        }
+        self.io.send(Command::Rename {
+            from: dialog.from,
+            to,
+        });
+    }
+
+    pub fn follow_link(&mut self, url: &str, tx: &mut Tx) {
+        let Some(target) = url.strip_prefix("kyanote://") else {
+            return;
+        };
+        let target = wikilink::decode(target);
+        if let Some(path) = self.resolve(&target) {
+            self.open_note(&path, tx);
+        } else {
+            self.new_tab_pending = false;
+            self.create_named(&target);
+        }
+    }
+
+    pub fn create_named(&mut self, name: &str) {
+        if self.root.is_none() || name.trim().is_empty() {
+            return;
+        }
+        self.open_req += 1;
+        self.loading = true;
+        self.current = None;
+        self.io.send(Command::Create {
+            name: name.trim().to_string(),
+            req: self.open_req,
+        });
+    }
+
+    pub fn resolve(&self, target: &str) -> Option<String> {
+        let target = wikilink::normalize(target)?;
+        let target = target.trim_end_matches(".md").to_string();
+        self.notes
+            .iter()
+            .find(|n| {
+                n.path.trim_end_matches(".md").to_lowercase() == target
+                    || n.title.to_lowercase() == target
+            })
+            .map(|n| n.path.clone())
+    }
+
+    pub fn toggle_task(&mut self, rendered_offset: usize, checked: bool, tx: &mut Tx) {
+        let source = crate::frontmatter::parse(&self.editor.text)
+            .map(|front| &self.editor.text[front.range.end..])
+            .unwrap_or(&self.editor.text);
+        let rendered = wikilink::to_markdown(source);
+        let index = wikilink::task_markers(&rendered)
+            .iter()
+            .filter(|offset| **offset < rendered_offset)
+            .count();
+        let Some(marker) = wikilink::task_markers(&self.editor.text)
+            .get(index)
+            .copied()
+        else {
+            return;
+        };
+        let mark = if checked { "x" } else { " " };
+        self.editor.undo_group(|editor| {
+            editor.set_selection(marker + 1, marker + 2);
+            editor.insert(mark);
+        });
+        self.on_text_changed();
+        tx.focus("editor", false);
+    }
+
+    pub fn format_json(&mut self, tx: &mut Tx) {
+        let (anchor, focus) = self.editor.range();
+        let (start, end) = if anchor == focus {
+            (0, self.editor.text.len())
+        } else {
+            (anchor, focus)
+        };
+        let source = self.editor.text[start..end].trim().to_string();
+        if source.is_empty() {
+            return;
+        }
+        match serde_json::from_str::<serde_json::Value>(&source) {
+            Ok(value) => {
+                let pretty = serde_json::to_string_pretty(&value).unwrap_or(source);
+                self.editor.undo_group(|editor| {
+                    editor.set_selection(start, end);
+                    editor.insert(&pretty);
+                    editor.set_caret(start + pretty.len());
+                });
+                self.on_text_changed();
+                tx.focus("editor", false);
+            }
+            Err(err) => self.error = Some(format!("JSON inválido: {err}")),
+        }
+    }
+
+    pub fn apply_format(&mut self, format: Format, tx: &mut Tx) {
+        if self.current.is_none() {
+            return;
+        }
+        format::apply(&mut self.editor, format);
+        self.on_text_changed();
+        tx.focus("editor", false);
+    }
+
+    pub fn highlight_editor(&mut self) {
+        let text = self.editor.text.clone();
+        if text.is_empty() {
+            self.editor.set_marks(Vec::new());
+            return;
+        }
+        let dark = self.dark(self.system_dark.get());
+        let theme = rune_kit::syntax::SyntaxTheme::neutral(dark);
+        let highlights = rune_kit::syntax::highlight(Some("markdown"), &text);
+        let marks: Vec<MarkRange> = highlights
+            .iter()
+            .filter(|(range, _)| range.start < range.end && range.end <= text.len())
+            .map(|(range, paint)| {
+                let hex = theme.paint(*paint).hex();
+                MarkRange::new(range.clone(), Mark::Color(hex[..7].to_string()))
+            })
+            .collect();
+        self.editor.set_marks(marks);
+    }
+
+    pub fn on_text_changed(&mut self) {
+        let Some(path) = self.current.clone() else {
+            return;
+        };
+        self.edit_rev += 1;
+        self.dirty = true;
+        self.io.send(Command::Write {
+            path,
+            text: self.editor.text.clone(),
+            rev: self.edit_rev,
+        });
+        self.request_images();
+        self.refresh_link_popup();
+        self.highlight_editor();
+    }
+
+    pub fn refresh_link_popup(&mut self) {
+        let (anchor, focus) = self.editor.range();
+        if anchor != focus {
+            self.link_popup = None;
+            return;
+        }
+        let before = &self.editor.text[..anchor];
+        let Some(start) = before.rfind("[[") else {
+            self.link_popup = None;
+            return;
+        };
+        let query = &before[start + 2..];
+        if query.contains(']') || query.contains('|') || query.contains('\n') || query.len() > 80 {
+            self.link_popup = None;
+            return;
+        }
+        let selected = self
+            .link_popup
+            .as_ref()
+            .filter(|popup| popup.start == start)
+            .map(|popup| popup.selected)
+            .unwrap_or(0);
+        self.link_popup = Some(LinkPopup {
+            start,
+            query: query.trim().to_string(),
+            selected,
+        });
+    }
+
+    pub fn link_results(&self) -> Vec<&NoteMeta> {
+        let Some(popup) = &self.link_popup else {
+            return Vec::new();
+        };
+        let query = popup.query.to_lowercase();
+        let mut scored: Vec<(i32, &NoteMeta)> = self
+            .notes
+            .iter()
+            .filter_map(|note| {
+                fuzzy_score(&query, &note.title.to_lowercase()).map(|score| (score, note))
+            })
+            .collect();
+        scored.sort_by_key(|(score, note)| (-*score, note.title.to_lowercase()));
+        scored.into_iter().take(8).map(|(_, note)| note).collect()
+    }
+
+    pub fn link_option_count(&self) -> usize {
+        let results = self.link_results().len();
+        if results == 0
+            && self
+                .link_popup
+                .as_ref()
+                .is_some_and(|popup| !popup.query.is_empty())
+        {
+            1
+        } else {
+            results
+        }
+    }
+
+    pub fn link_target(&self, note: &NoteMeta) -> String {
+        let same = self
+            .notes
+            .iter()
+            .filter(|other| other.title.eq_ignore_ascii_case(&note.title))
+            .count();
+        if same <= 1 {
+            note.title.clone()
+        } else {
+            note.path.trim_end_matches(".md").to_string()
+        }
+    }
+
+    pub fn link_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.link_popup.is_none() {
+            return false;
+        }
+        let count = self.link_option_count();
+        match ev.key {
+            Key::Escape => {
+                self.link_popup = None;
+                true
+            }
+            Key::Up | Key::Down if count > 0 => {
+                if let Some(popup) = &mut self.link_popup {
+                    popup.selected = if ev.key == Key::Up {
+                        (popup.selected + count - 1) % count
+                    } else {
+                        (popup.selected + 1) % count
+                    };
+                }
+                true
+            }
+            Key::Enter | Key::Tab if count > 0 => {
+                let chosen = self
+                    .link_popup
+                    .as_ref()
+                    .map(|popup| popup.selected)
+                    .unwrap_or(0)
+                    .min(count.saturating_sub(1));
+                let results = self.link_results();
+                let target = results.get(chosen).map(|note| self.link_target(note));
+                self.accept_link(target, tx);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn accept_link(&mut self, target: Option<String>, tx: &mut Tx) {
+        let Some(popup) = self.link_popup.take() else {
+            return;
+        };
+        let target = target.or_else(|| {
+            if popup.query.is_empty() {
+                None
+            } else {
+                Some(popup.query.clone())
+            }
+        });
+        let Some(target) = target else { return };
+        let (anchor, _) = self.editor.range();
+        let replacement = format!("[[{target}]]");
+        self.editor.undo_group(|editor| {
+            editor.set_selection(popup.start, anchor);
+            editor.insert(&replacement);
+            editor.set_caret(popup.start + replacement.len());
+        });
+        self.on_text_changed();
+        tx.focus("editor", false);
+    }
+
+    pub fn request_images(&mut self) {
+        let Some(note) = self.current.clone() else {
+            return;
+        };
+        let note_dir = note
+            .rsplit_once('/')
+            .map(|(dir, _)| dir)
+            .unwrap_or("")
+            .to_string();
+        for src in wikilink::image_sources(&self.editor.text) {
+            let key = image_key(&note, &src);
+            if self.images.contains_key(&key) {
+                continue;
+            }
+            self.images.insert(key.clone(), NoteImage::default());
+            self.io.send(Command::LoadImage {
+                key,
+                src,
+                note: note_dir.clone(),
+            });
+        }
+    }
+
+    pub fn save_now(&mut self) {
+        let Some(path) = self.current.clone() else {
+            return;
+        };
+        self.io.send(Command::Write {
+            path,
+            text: self.editor.text.clone(),
+            rev: self.edit_rev,
+        });
+    }
+
+    pub fn new_note(&mut self) {
+        if self.root.is_none() {
+            return;
+        }
+        self.new_tab_pending = true;
+        let name = self.t().untitled.to_string();
+        self.create_named(&name);
+    }
+
+    pub fn new_note_in(&mut self, folder: &str) {
+        if self.root.is_none() {
+            return;
+        }
+        self.new_tab_pending = true;
+        let name = self.t().untitled;
+        let name = if folder.is_empty() {
+            name.to_string()
+        } else {
+            format!("{folder}/{name}")
+        };
+        self.create_named(&name);
+    }
+
+    pub fn open_switcher(&mut self) {
+        self.settings_open = false;
+        self.menu = None;
+        self.rename = None;
+        self.confirm = None;
+        self.switcher = Some(Switcher {
+            query: TextEdit::new(""),
+        });
+    }
+
+    pub fn open_search(&mut self) {
+        self.settings_open = false;
+        self.switcher = None;
+        self.menu = None;
+        self.link_popup = None;
+        self.search = Some(SearchState {
+            query: TextEdit::new(""),
+            req: 0,
+            hits: Vec::new(),
+            selected: 0,
+            loading: false,
+        });
+        self.search_changed();
+    }
+
+    pub fn open_tag_search(&mut self, tag: &str) {
+        self.open_search();
+        if let Some(search) = &mut self.search {
+            search.query = TextEdit::new(format!("#{tag}"));
+        }
+        self.search_changed();
+    }
+
+    pub fn search_changed(&mut self) {
+        let Some(search) = &mut self.search else {
+            return;
+        };
+        search.req += 1;
+        search.loading = true;
+        search.selected = 0;
+        let req = search.req;
+        let query = search.query.text.clone();
+        self.io.send(Command::Search { query, req });
+    }
+
+    pub fn search_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        let Some(search) = &self.search else {
+            return false;
+        };
+        let count = search.hits.len();
+        match ev.key {
+            Key::Escape => {
+                self.search = None;
+                true
+            }
+            Key::Up | Key::Down if count > 0 => {
+                if let Some(search) = &mut self.search {
+                    search.selected = if ev.key == Key::Up {
+                        (search.selected + count - 1) % count
+                    } else {
+                        (search.selected + 1) % count
+                    };
+                }
+                true
+            }
+            Key::Enter if count > 0 => {
+                let path = self
+                    .search
+                    .as_ref()
+                    .and_then(|search| search.hits.get(search.selected))
+                    .map(|hit| hit.path.clone());
+                if let Some(path) = path {
+                    self.search = None;
+                    self.open_note(&path, tx);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn current_tags(&self) -> Vec<String> {
+        self.current_meta()
+            .map(|note| note.tags.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn all_tags(&self) -> Vec<(String, usize)> {
+        let mut counts: HashMap<String, usize> = HashMap::new();
+        for note in &self.notes {
+            for tag in &note.tags {
+                *counts.entry(tag.clone()).or_default() += 1;
+            }
+        }
+        let mut tags: Vec<(String, usize)> = counts.into_iter().collect();
+        tags.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        tags
+    }
+
+    pub fn switcher_results(&self) -> Vec<&NoteMeta> {
+        let Some(switcher) = &self.switcher else {
+            return Vec::new();
+        };
+        let query = switcher.query.text.trim().to_lowercase();
+        let mut scored: Vec<(i32, &NoteMeta)> = self
+            .notes
+            .iter()
+            .filter_map(|note| {
+                fuzzy_score(&query, &note.title.to_lowercase()).map(|score| (score, note))
+            })
+            .collect();
+        scored.sort_by_key(|(score, note)| (-*score, note.title.to_lowercase()));
+        scored.into_iter().take(8).map(|(_, note)| note).collect()
+    }
+
+    pub fn backlinks(&self) -> Vec<&NoteMeta> {
+        let Some(current) = self.current_meta() else {
+            return Vec::new();
+        };
+        let stem = current.title.to_lowercase();
+        let path = current.path.trim_end_matches(".md").to_lowercase();
+        self.notes
+            .iter()
+            .filter(|note| note.path != current.path)
+            .filter(|note| {
+                note.links.iter().any(|link| {
+                    let link = link.trim_end_matches(".md");
+                    link == stem || link == path
+                })
+            })
+            .collect()
+    }
+
+    pub fn outgoing(&self) -> Vec<&NoteMeta> {
+        let Some(current) = self.current_meta() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for link in &current.links {
+            if let Some(note) = self.notes.iter().find(|n| {
+                let path = n.path.trim_end_matches(".md").to_lowercase();
+                path == *link || n.title.to_lowercase() == *link
+            }) && !out.iter().any(|n: &&NoteMeta| n.path == note.path)
+            {
+                out.push(note);
+            }
+        }
+        out
+    }
+
+    pub fn current_meta(&self) -> Option<&NoteMeta> {
+        let current = self.current.as_ref()?;
+        self.notes.iter().find(|n| &n.path == current)
+    }
+
+    pub fn word_count(&self) -> usize {
+        self.editor.text.split_whitespace().count()
+    }
+
+    pub fn row_visible(&self, i: usize) -> bool {
+        let mut parent = self.rows.get(i).and_then(|r| r.parent);
+        while let Some(ix) = parent {
+            let row = &self.rows[ix];
+            if row.is_dir && !self.expanded.contains(&row.path) {
+                return false;
+            }
+            parent = row.parent;
+        }
+        true
+    }
+
+    pub fn toggle_dir(&mut self, path: &str) {
+        if !self.expanded.remove(path) {
+            self.expanded.insert(path.to_string());
+        }
+    }
+
+    pub fn rebuild_rows(&mut self) {
+        self.rows = build_rows(&self.notes, &self.pinned);
+    }
+
+    pub fn is_pinned(&self, path: &str) -> bool {
+        self.pinned.contains(path)
+    }
+
+    pub fn toggle_pin(&mut self, path: &str) {
+        if !self.pinned.remove(path) {
+            self.pinned.insert(path.to_string());
+        }
+        self.rebuild_rows();
+        self.save_pins();
+    }
+
+    pub fn icon_color(&self, path: &str) -> Option<usize> {
+        self.icon_colors.get(path).copied()
+    }
+
+    pub fn set_icon_color(&mut self, path: &str, color: Option<usize>) {
+        match color {
+            Some(index) => {
+                self.icon_colors.insert(path.to_string(), index);
+            }
+            None => {
+                self.icon_colors.remove(path);
+            }
+        }
+        self.menu = None;
+        self.save_icon_colors();
+    }
+
+    fn save_pins(&mut self) {
+        let Some(root) = &self.root else { return };
+        let mut pins: Vec<String> = self.pinned.iter().cloned().collect();
+        pins.sort();
+        let _ = self.prefs.set(&format!("pinned:{}", root.display()), &pins);
+    }
+
+    fn save_icon_colors(&mut self) {
+        let Some(root) = &self.root else { return };
+        let _ = self
+            .prefs
+            .set(&format!("colors:{}", root.display()), &self.icon_colors);
+    }
+
+    fn load_vault_view(&mut self) {
+        let Some(root) = &self.root else { return };
+        let pins: Vec<String> = self
+            .prefs
+            .get::<Vec<String>>(&format!("pinned:{}", root.display()))
+            .unwrap_or_default();
+        self.pinned = pins.into_iter().collect();
+        self.icon_colors = self
+            .prefs
+            .get::<HashMap<String, usize>>(&format!("colors:{}", root.display()))
+            .unwrap_or_default();
+    }
+
+    pub fn vault_name(&self) -> String {
+        self.root
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Vault".into())
+    }
+
+    fn expand_parents(&mut self, path: &str) {
+        let mut base = String::new();
+        let parts: Vec<&str> = path.split('/').collect();
+        for part in &parts[..parts.len().saturating_sub(1)] {
+            if !base.is_empty() {
+                base.push('/');
+            }
+            base.push_str(part);
+            self.expanded.insert(base.clone());
+        }
+    }
+
+    fn apply(&mut self, event: Event, tx: &mut Tx) {
+        match event {
+            Event::Vault { root, notes } => {
+                let switched = self.root.as_deref() != Some(root.as_path());
+                if switched {
+                    self.tabs.clear();
+                    self.parked.clear();
+                    self.active_tab = 0;
+                    self.current = None;
+                    self.editor = rich_editor("");
+                    self.loading = false;
+                    self.new_tab_pending = false;
+                    self.history_back.clear();
+                    self.history_forward.clear();
+                }
+                self.root = Some(root.clone());
+                self.load_vault_view();
+                self.notes = notes;
+                let paths: HashSet<String> = self.notes.iter().map(|n| n.path.clone()).collect();
+                let active_path = self.tabs.get(self.active_tab).cloned();
+                self.tabs.retain(|path| paths.contains(path));
+                self.parked.retain(|path, _| paths.contains(path));
+                if self.tabs.is_empty() {
+                    self.active_tab = 0;
+                    self.current = None;
+                } else if let Some(active) = active_path
+                    && let Some(index) = self.tabs.iter().position(|path| path == &active)
+                {
+                    self.active_tab = index;
+                } else if self.active_tab >= self.tabs.len() {
+                    self.active_tab = self.tabs.len() - 1;
+                }
+                self.rebuild_rows();
+                self.loading = false;
+                self.status = Status::Notes(self.notes.len());
+                if let Some(current) = &self.current
+                    && !self.notes.iter().any(|n| &n.path == current)
+                {
+                    self.current = None;
+                }
+                let display = root.display().to_string();
+                let _ = self.prefs.set("last_vault", &display);
+                self.recent.retain(|p| p != &display);
+                self.recent.insert(0, display);
+                self.recent.truncate(8);
+                let _ = self.prefs.set("recent", &self.recent);
+                if self.current.is_none() {
+                    let target = self
+                        .start_note
+                        .take()
+                        .filter(|path| paths.contains(path))
+                        .or_else(|| self.last_note.clone().filter(|path| paths.contains(path)));
+                    if let Some(target) = target {
+                        self.open_note(&target, tx);
+                    }
+                }
+                tx.set_title(format!("{} — Kyanote", self.vault_name()));
+            }
+            Event::Opened {
+                path,
+                text,
+                created,
+                req,
+            } => {
+                if req != self.open_req {
+                    return;
+                }
+                if created && !self.notes.iter().any(|n| n.path == path) {
+                    self.notes.push(NoteMeta::from_text(path.clone(), "", 0));
+                    self.notes.sort_by_key(|n| n.path.to_lowercase());
+                    self.expand_parents(&path);
+                    self.rebuild_rows();
+                }
+                if self.new_tab_pending {
+                    self.new_tab_pending = false;
+                    if !self.tabs.contains(&path) {
+                        self.tabs.push(path.clone());
+                    }
+                    self.active_tab = self
+                        .tabs
+                        .iter()
+                        .position(|tab| tab == &path)
+                        .unwrap_or(self.tabs.len().saturating_sub(1));
+                } else if self.tabs.is_empty() {
+                    self.tabs.push(path.clone());
+                    self.active_tab = 0;
+                } else {
+                    self.tabs[self.active_tab] = path.clone();
+                }
+                self.current = Some(path.clone());
+                self.editor = rich_editor(text);
+                self.highlight_editor();
+                self.loading = false;
+                self.dirty = false;
+                self.edit_rev = 0;
+                self.status = Status::Saved;
+                let _ = self.prefs.set("last_note", &path);
+                if let Some(root) = &self.root {
+                    let _ = self
+                        .prefs
+                        .set(&format!("last_note:{}", root.display()), &path);
+                }
+                self.request_images();
+                tx.set_title(format!(
+                    "{} — Kyanote",
+                    path.rsplit('/').next().unwrap_or(&path)
+                ));
+                tx.focus("editor", false);
+            }
+            Event::Saved { path, links, rev } => {
+                if let Some(note) = self.notes.iter_mut().find(|n| n.path == path) {
+                    note.links = links;
+                }
+                if self.current.as_deref() == Some(path.as_str()) && rev >= self.edit_rev {
+                    self.dirty = false;
+                    self.status = Status::Saved;
+                } else if let Some(tab) = self.parked.get_mut(&path)
+                    && rev >= tab.edit_rev
+                {
+                    tab.dirty = false;
+                }
+            }
+            Event::Renamed { from, to, notes } => {
+                self.notes = notes;
+                for tab in &mut self.tabs {
+                    if tab == &from {
+                        *tab = to.clone();
+                    }
+                }
+                if let Some(parked) = self.parked.remove(&from) {
+                    self.parked.insert(to.clone(), parked);
+                }
+                if self.pinned.remove(&from) {
+                    self.pinned.insert(to.clone());
+                }
+                for path in self.pinned.iter().cloned().collect::<Vec<_>>() {
+                    if let Some(rest) = path.strip_prefix(&format!("{from}/")) {
+                        self.pinned.remove(&path);
+                        self.pinned.insert(format!("{to}/{rest}"));
+                    }
+                }
+                if let Some(color) = self.icon_colors.remove(&from) {
+                    self.icon_colors.insert(to.clone(), color);
+                }
+                for (path, color) in self.icon_colors.clone() {
+                    if let Some(rest) = path.strip_prefix(&format!("{from}/")) {
+                        self.icon_colors.remove(&path);
+                        self.icon_colors.insert(format!("{to}/{rest}"), color);
+                    }
+                }
+                self.save_pins();
+                self.save_icon_colors();
+                if self.current.as_deref() == Some(from.as_str()) {
+                    self.current = Some(to.clone());
+                    let _ = self.prefs.set("last_note", &to);
+                    tx.set_title(format!(
+                        "{} — Kyanote",
+                        to.rsplit('/').next().unwrap_or(&to)
+                    ));
+                }
+                self.expand_parents(&to);
+                self.rebuild_rows();
+                self.status = Status::Saved;
+                self.menu = None;
+            }
+            Event::Deleted { path } => {
+                self.notes.retain(|n| n.path != path);
+                let was_active = self.current.as_deref() == Some(path.as_str());
+                let active_path = self.tabs.get(self.active_tab).cloned();
+                self.pinned
+                    .retain(|pin| pin != &path && !pin.starts_with(&format!("{path}/")));
+                self.icon_colors
+                    .retain(|key, _| key != &path && !key.starts_with(&format!("{path}/")));
+                self.save_pins();
+                self.save_icon_colors();
+                self.tabs.retain(|tab| tab != &path);
+                self.parked.remove(&path);
+                self.confirm = None;
+                if self.tabs.is_empty() {
+                    self.active_tab = 0;
+                    self.current = None;
+                    self.editor = rich_editor("");
+                    self.loading = false;
+                    self.dirty = false;
+                } else if was_active {
+                    self.current = None;
+                    let target = self
+                        .tabs
+                        .get(self.active_tab)
+                        .cloned()
+                        .unwrap_or_else(|| self.tabs[self.tabs.len() - 1].clone());
+                    self.active_tab = self.tabs.iter().position(|tab| tab == &target).unwrap_or(0);
+                    self.restore_path(&target, tx);
+                } else if let Some(active_path) = active_path
+                    && let Some(index) = self.tabs.iter().position(|tab| tab == &active_path)
+                {
+                    self.active_tab = index;
+                }
+                self.rebuild_rows();
+                self.status = Status::NoteDeleted;
+            }
+            Event::ImageLoaded { key, bytes } => {
+                let image = self.image_cache.as_ref().map(|cache| cache.load(bytes));
+                if let Some(entry) = self.images.get_mut(&key) {
+                    entry.ready = image.as_ref().is_some_and(|image| image.is_ready());
+                    entry.image = image;
+                    entry.error = None;
+                }
+            }
+            Event::Exported { path } => {
+                self.status = Status::Exported;
+                self.error = None;
+                let _ = path;
+            }
+            Event::Imported { links } => {
+                if self.current.is_some() && !links.is_empty() {
+                    let text = format!("\n{}\n", links.join("\n"));
+                    self.editor.insert(&text);
+                    self.on_text_changed();
+                    tx.focus("editor", false);
+                }
+            }
+            Event::SearchResults { req, hits } => {
+                if let Some(search) = &mut self.search
+                    && search.req == req
+                {
+                    search.hits = hits;
+                    search.loading = false;
+                    search.selected = 0;
+                }
+            }
+            Event::ImageFailed { key, message } => {
+                if let Some(entry) = self.images.get_mut(&key) {
+                    entry.error = Some(message);
+                }
+            }
+            Event::Error(message) => {
+                self.loading = false;
+                self.new_tab_pending = false;
+                self.error = Some(message);
+                self.status = Status::Idle;
+            }
+        }
+    }
+}
+
+fn today_string() -> String {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or(0);
+    let z = seconds.div_euclid(86_400) + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let mut year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = mp + if mp < 10 { 3 } else { -9 };
+    if month <= 2 {
+        year += 1;
+    }
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+pub fn image_key(note: &str, src: &str) -> String {
+    format!("{note}\u{1f}{src}")
+}
+
+pub fn cli_target() -> Option<(PathBuf, String)> {
+    let mut args = std::env::args().skip(1);
+    let mut vault = None;
+    let mut note = None;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--vault" => vault = args.next().map(PathBuf::from),
+            "--note" => note = args.next(),
+            _ => {}
+        }
+    }
+    let note = note?;
+    if note.trim().is_empty() {
+        return None;
+    }
+    Some((vault?, note))
+}
+
+fn fuzzy_score(query: &str, text: &str) -> Option<i32> {
+    if query.is_empty() {
+        return Some(0);
+    }
+    let mut score = 0;
+    let mut from = 0;
+    let mut run = 0;
+    for ch in query.chars() {
+        let at = text[from..].find(ch)?;
+        let at = from + at;
+        if at == from {
+            run += 1;
+            score += 6 + run * 2;
+        } else {
+            run = 0;
+            score -= at as i32 - from as i32;
+        }
+        from = at + ch.len_utf8();
+    }
+    score -= text.len() as i32 / 4;
+    Some(score)
+}
+
+#[derive(Default)]
+struct Trie {
+    dirs: BTreeMap<String, Trie>,
+    notes: Vec<String>,
+}
+
+fn build_rows(notes: &[NoteMeta], pinned: &HashSet<String>) -> Vec<Row> {
+    let mut trie = Trie::default();
+    for note in notes {
+        let parts: Vec<&str> = note.path.split('/').collect();
+        let mut node = &mut trie;
+        for part in &parts[..parts.len().saturating_sub(1)] {
+            node = node.dirs.entry((*part).to_string()).or_default();
+        }
+        if let Some(last) = parts.last() {
+            node.notes.push((*last).to_string());
+        }
+    }
+    let mut rows = Vec::new();
+    flatten(&trie, "", 0, None, &mut rows, pinned);
+    rows
+}
+
+fn flatten(
+    trie: &Trie,
+    base: &str,
+    depth: usize,
+    parent: Option<usize>,
+    rows: &mut Vec<Row>,
+    pinned: &HashSet<String>,
+) {
+    enum Item<'a> {
+        Dir(&'a String, &'a Trie),
+        Note(&'a String),
+    }
+    let mut items: Vec<Item> = Vec::new();
+    for (name, child) in &trie.dirs {
+        items.push(Item::Dir(name, child));
+    }
+    for name in &trie.notes {
+        items.push(Item::Note(name));
+    }
+    items.sort_by_key(|item| {
+        let (name, is_dir) = match item {
+            Item::Dir(name, _) => (*name, true),
+            Item::Note(name) => (*name, false),
+        };
+        let path = if base.is_empty() {
+            name.clone()
+        } else {
+            format!("{base}/{name}")
+        };
+        (!pinned.contains(&path), !is_dir, name.to_lowercase())
+    });
+
+    for item in items {
+        match item {
+            Item::Dir(name, child) => {
+                let path = if base.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{base}/{name}")
+                };
+                let ix = rows.len();
+                rows.push(Row {
+                    path: path.clone(),
+                    name: name.clone(),
+                    is_dir: true,
+                    depth,
+                    parent,
+                });
+                flatten(child, &path, depth + 1, Some(ix), rows, pinned);
+            }
+            Item::Note(name) => {
+                let path = if base.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{base}/{name}")
+                };
+                rows.push(Row {
+                    path,
+                    name: name.clone(),
+                    is_dir: false,
+                    depth,
+                    parent,
+                });
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+pub fn demo_state() -> State {
+    let mut state = init();
+    demo(&mut state);
+    state
+}
+
+pub type Scene = (&'static str, fn(&mut State));
+
+pub fn scenes() -> &'static [Scene] {
+    &[
+        ("demo", demo),
+        ("demo-es", demo_es),
+        ("welcome", welcome_scene),
+        ("welcome-es", welcome_es_scene),
+        ("settings-open", settings_scene),
+        ("source", source_scene),
+        ("switcher", switcher_scene),
+        ("menu", menu_scene),
+        ("rename", rename_scene),
+        ("confirm", confirm_scene),
+        ("fonts", fonts_scene),
+        ("search", search_scene),
+        ("links", links_scene),
+        ("palette", palette_scene),
+        ("graph", graph_scene),
+        ("properties", properties_scene),
+        ("vaults", vaults_scene),
+        ("font", font_scene),
+        ("no-panel", no_panel_scene),
+        ("hybrid", hybrid_scene),
+        ("table", table_scene),
+    ]
+}
+
+fn welcome_scene(s: &mut State) {
+    s.root = None;
+    s.recent.clear();
+    s.notes.clear();
+    s.rows.clear();
+    s.current = None;
+    s.demo = true;
+}
+
+fn settings_scene(s: &mut State) {
+    demo(s);
+    s.settings_open = true;
+}
+
+fn welcome_es_scene(s: &mut State) {
+    welcome_scene(s);
+    s.lang = Lang::Es;
+    s.lang_setting = LangSetting::Es;
+}
+
+fn source_scene(s: &mut State) {
+    demo(s);
+    s.mode = Mode::Source;
+}
+
+fn switcher_scene(s: &mut State) {
+    demo(s);
+    s.switcher = Some(Switcher {
+        query: TextEdit::new(""),
+    });
+}
+
+fn menu_scene(s: &mut State) {
+    demo(s);
+    s.open_menu(
+        420.0,
+        230.0,
+        MenuTarget::Note("Proyectos/Kyanote.md".into()),
+    );
+}
+
+fn rename_scene(s: &mut State) {
+    demo(s);
+    s.start_rename("Notas/Idea.md");
+}
+
+fn confirm_scene(s: &mut State) {
+    demo(s);
+    s.request_delete("Notas/Idea.md");
+}
+
+fn fonts_scene(s: &mut State) {
+    demo(s);
+    s.open_font_picker();
+}
+
+fn search_scene(s: &mut State) {
+    demo(s);
+    s.open_search();
+}
+
+fn graph_scene(s: &mut State) {
+    demo(s);
+    s.open_graph(false);
+}
+
+fn hybrid_scene(s: &mut State) {
+    demo(s);
+    s.mode = Mode::Hybrid;
+}
+
+fn table_scene(s: &mut State) {
+    demo(s);
+    if let Some(range) = crate::blocks::ranges(&s.editor.text)
+        .into_iter()
+        .find(|range| crate::table::is_table(&s.editor.text[range.clone()]))
+    {
+        s.open_table_editor(range);
+    }
+}
+
+fn no_panel_scene(s: &mut State) {
+    demo(s);
+    s.show_panel = false;
+}
+
+fn font_scene(s: &mut State) {
+    demo(s);
+    s.choose_system_font("DejaVu Sans".into());
+}
+
+fn vaults_scene(s: &mut State) {
+    demo(s);
+    s.recent = vec![
+        "/vault".into(),
+        "/home/steve/Documents/Notas".into(),
+        "/home/steve/Documents/Trabajo".into(),
+    ];
+    s.vault_switcher = true;
+}
+
+fn properties_scene(s: &mut State) {
+    demo(s);
+    s.editor =
+        TextEdit::new("---\nstatus: listo\naliases: Inicio\n---\n\n# Bienvenido a Kyanote\n");
+    s.open_frontmatter_editor();
+}
+
+fn palette_scene(s: &mut State) {
+    demo(s);
+    s.open_palette();
+}
+
+fn links_scene(s: &mut State) {
+    demo(s);
+    s.mode = Mode::Source;
+    s.editor = rich_editor("Enlazar [[Ide");
+    s.highlight_editor();
+    s.editor.set_caret(14);
+    s.refresh_link_popup();
+}
+
+fn demo_es(s: &mut State) {
+    demo(s);
+    s.lang = Lang::Es;
+    s.lang_setting = LangSetting::Es;
+}
+
+fn demo(s: &mut State) {
+    s.demo = true;
+    s.recent = vec![
+        "/vault".into(),
+        "/home/steve/Documents/Notas".into(),
+        "/home/steve/Documents/Trabajo".into(),
+    ];
+    s.root = Some(PathBuf::from("/vault"));
+    let notes = [
+        (
+            "Bienvenida.md",
+            "# Bienvenido a Kyanote\n\nTus notas viven en una carpeta de archivos Markdown. Esta es la vista previa.\n\n- Escribí en [[Idea]] o abrí el buscador con **⌘O**.\n- Probá el panel de **backlinks** a la derecha.\n\n> [!nota]\n> Todo se guarda solo, sin diálogos.\n\n#bienvenida\n\n## Cómo se conecta\n\n```mermaid\nflowchart LR\n  Vault --> Notas\n  Notas --> Enlaces\n```\n\n```js\nconsole.log(\"Kyanote\");\n```\n\n| Concepto | Valor |\n| --- | --- |\n| Vault | Carpeta |\n| Nota | Markdown |\n",
+        ),
+        (
+            "Notas/Idea.md",
+            "# Idea\n\nUna nota enlazada desde [[Bienvenida]].\n\n## Pendientes\n\n- [ ] Probar el editor\n- [x] Abrir el vault\n\n#idea\n",
+        ),
+        (
+            "Notas/Diario/2026-11-28.md",
+            "# 2026-11-28\n\nHoy arranca Kyanote. La idea es simple: **tus notas, en cristal**.\n",
+        ),
+        (
+            "Proyectos/Kyanote.md",
+            "# Kyanote\n\nUn clon de Obsidian local-first.\n\n## Flujo\n\n```mermaid\nflowchart LR\n  Idea --> Nota\n  Nota --> Vault\n```\n\nVolver a [[Bienvenida]].\n\n#proyecto\n",
+        ),
+    ];
+    s.notes = notes
+        .iter()
+        .map(|(path, text)| NoteMeta::from_text((*path).into(), text, 0))
+        .collect();
+    s.notes.sort_by_key(|n| n.path.to_lowercase());
+    s.highlight_editor();
+    s.expanded.insert("Notas".into());
+    s.expanded.insert("Notas/Diario".into());
+    s.expanded.insert("Proyectos".into());
+    s.pinned.insert("Proyectos/Kyanote.md".into());
+    s.icon_colors.insert("Notas/Idea.md".into(), 2);
+    s.icon_colors.insert("Proyectos".into(), 4);
+    s.rebuild_rows();
+    s.current = Some("Bienvenida.md".into());
+    s.tabs = vec![
+        "Bienvenida.md".into(),
+        "Notas/Idea.md".into(),
+        "Proyectos/Kyanote.md".into(),
+    ];
+    s.active_tab = 0;
+    s.editor = rich_editor(notes[0].1);
+    s.mode = Mode::Preview;
+    s.loading = false;
+    s.dirty = false;
+    s.status = Status::Notes(4);
+    s.theme_setting = ThemeSetting::Dark;
+    s.system_dark.set(true);
+    s.highlight_editor();
+}
+
+fn percent_decode(src: &str) -> String {
+    let bytes = src.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = |b: u8| match b {
+                b'0'..=b'9' => Some(b - b'0'),
+                b'a'..=b'f' => Some(b - b'a' + 10),
+                b'A'..=b'F' => Some(b - b'A' + 10),
+                _ => None,
+            };
+            if let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                out.push(hi * 16 + lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn file_url(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('\\', "/");
+    let mut out = String::from("file://");
+    if !text.starts_with('/') {
+        out.push('/');
+    }
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'_' | b'.' | b'~' | b':') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+/// Turn a Markdown image source into an absolute `file://` URL so exported HTML and PDFs
+/// still find local attachments. Remote and data URLs pass through.
+fn resolve_export_image(root: Option<&Path>, note: &str, src: &str) -> String {
+    if src.starts_with("http://")
+        || src.starts_with("https://")
+        || src.starts_with("data:")
+        || src.starts_with("file:")
+    {
+        return src.into();
+    }
+    let decoded = percent_decode(src);
+    let local = Path::new(&decoded);
+    let Some(root) = root else {
+        return src.into();
+    };
+    let mut candidates = Vec::new();
+    if local.is_absolute() {
+        candidates.push(local.to_path_buf());
+    } else {
+        let note_dir = Path::new(note).parent().unwrap_or(Path::new(""));
+        candidates.push(root.join(note_dir).join(local));
+        candidates.push(root.join(local));
+        for folder in [
+            "Adjuntos",
+            "Attachments",
+            "attachments",
+            "adjuntos",
+            "assets",
+            "Assets",
+        ] {
+            candidates.push(root.join(folder).join(local));
+        }
+    }
+    for candidate in candidates {
+        if candidate.is_file() {
+            return file_url(&candidate);
+        }
+    }
+    src.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn note(path: &str, text: &str) -> NoteMeta {
+        NoteMeta::from_text(path.into(), text, 0)
+    }
+
+    #[test]
+    fn html_export_has_print_styles_and_the_rendered_note() {
+        let s = demo_state();
+        let (title, html) = s.html_document();
+        assert_eq!(title, "Bienvenida");
+        assert!(html.contains("@media print"));
+        assert!(
+            html.contains("<h1>Bienvenido a Kyanote</h1>") || html.contains("Bienvenido a Kyanote")
+        );
+        assert!(html.contains("<table>"));
+    }
+
+    #[test]
+    fn export_images_become_absolute_file_urls() {
+        let dir = std::env::temp_dir().join(format!("kyanote-export-img-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("Adjuntos")).unwrap();
+        std::fs::write(dir.join("Adjuntos/foto uno.png"), [1u8, 2, 3]).unwrap();
+        let url = resolve_export_image(Some(&dir), "Notas/Nota.md", "Adjuntos/foto%20uno.png");
+        assert!(url.starts_with("file://"), "{url}");
+        assert!(url.ends_with("Adjuntos/foto%20uno.png"), "{url}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn wheel_zoom_steps_once_per_gesture() {
+        let mut s = demo_state();
+        s.editor_size = 15.0;
+        s.zoom_by_wheel(10.0, true);
+        assert_eq!(s.editor_size, 15.0, "small deltas accumulate");
+        s.zoom_by_wheel(15.0, true);
+        assert_eq!(s.editor_size, 14.0, "a trackpad gesture steps once");
+        s.zoom_by_wheel(-24.0, true);
+        assert_eq!(s.editor_size, 15.0, "the other direction steps back");
+    }
+
+    #[test]
+    fn line_numbers_and_wrap_are_exclusive() {
+        let mut s = demo_state();
+        s.line_numbers = false;
+        s.wrap_lines = true;
+        s.toggle_line_numbers();
+        assert!(s.line_numbers && !s.wrap_lines, "numbers turn wrapping off");
+        s.toggle_wrap_lines();
+        assert!(s.wrap_lines && !s.line_numbers, "wrapping hides numbers");
+    }
+
+    #[test]
+    fn flattens_dirs_before_notes() {
+        let notes = vec![note("b.md", ""), note("a/x.md", ""), note("a/y.md", "")];
+        let rows = build_rows(&notes, &HashSet::new());
+        let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["a", "x.md", "y.md", "b.md"]);
+        assert_eq!(rows[1].depth, 1);
+        assert_eq!(rows[1].parent, Some(0));
+    }
+
+    #[test]
+    fn pinned_items_come_first() {
+        let notes = vec![note("b.md", ""), note("a.md", ""), note("c/x.md", "")];
+        let mut pinned = HashSet::new();
+        pinned.insert("b.md".to_string());
+        let rows = build_rows(&notes, &pinned);
+        let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["b.md", "c", "x.md", "a.md"]);
+    }
+
+    #[test]
+    fn fuzzy_matches_subsequences() {
+        assert!(fuzzy_score("kn", "kyanote").is_some());
+        assert!(fuzzy_score("zz", "kyanote").is_none());
+        assert!(fuzzy_score("ky", "kyanote") > fuzzy_score("kn", "kyanote"));
+    }
+
+    #[test]
+    fn backlinks_match_title_and_path() {
+        let mut s = init();
+        s.notes = vec![
+            note("Idea.md", ""),
+            note("Otra.md", "Ver [[Idea]]"),
+            note("Carpeta/Tercera.md", "[[Carpeta/Idea]]"),
+        ];
+        s.current = Some("Idea.md".into());
+        s.rebuild_rows();
+        let links: Vec<&str> = s.backlinks().iter().map(|n| n.path.as_str()).collect();
+        assert_eq!(links, ["Otra.md"]);
+    }
+
+    #[test]
+    fn starts_in_source_when_line_numbers_are_on() {
+        let state = init();
+        assert_eq!(
+            state.mode,
+            if state.line_numbers {
+                Mode::Source
+            } else {
+                Mode::Preview
+            }
+        );
+    }
+
+    #[test]
+    fn modes_round_trip_through_prefs() {
+        for mode in [Mode::Source, Mode::Hybrid, Mode::Preview] {
+            assert_eq!(Mode::from_pref(mode.as_pref()), mode);
+        }
+    }
+
+    #[test]
+    fn tabs_reorder_and_keep_the_active_one() {
+        let mut s = demo_state();
+        s.active_tab = 0;
+        s.move_tab(0, 2);
+        assert_eq!(
+            s.tabs,
+            ["Notas/Idea.md", "Proyectos/Kyanote.md", "Bienvenida.md"]
+        );
+        assert_eq!(s.active_tab, 2);
+    }
+
+    #[test]
+    fn panels_toggle() {
+        let mut s = demo_state();
+        assert!(s.show_panel);
+        s.toggle_panel();
+        assert!(!s.show_panel);
+        s.toggle_panel();
+        assert!(s.show_panel);
+        assert!(s.show_sidebar);
+        s.toggle_sidebar();
+        assert!(!s.show_sidebar);
+    }
+
+    #[test]
+    fn removing_the_current_vault_returns_to_welcome() {
+        let mut s = demo_state();
+        s.recent = vec!["/vault".into(), "/otro".into()];
+        s.remove_vault("/vault");
+        assert!(s.root.is_none());
+        assert!(s.current.is_none());
+        assert_eq!(s.recent, ["/otro"]);
+    }
+
+    #[test]
+    fn demo_has_expected_shape() {
+        let mut s = init();
+        demo(&mut s);
+        assert_eq!(s.notes.len(), 4);
+        assert_eq!(s.expanded.len(), 3);
+        assert!(s.rows.len() >= 6);
+    }
+
+    #[test]
+    fn system_fonts_apply_to_the_editor() {
+        let mut s = init();
+        s.open_font_picker();
+        let first = s
+            .filtered_fonts()
+            .first()
+            .map(|(name, mono)| (name.clone(), *mono));
+        if let Some((name, _)) = first {
+            s.choose_system_font(name.clone());
+            assert_eq!(s.editor_font_name.as_deref(), Some(name.as_str()));
+            assert!(!s.font_picker);
+        }
+    }
+
+    #[test]
+    fn settings_round_trip() {
+        let mut s = init();
+        s.set_language(LangSetting::En);
+        assert_eq!(s.t().settings, "Settings");
+        s.set_theme(ThemeSetting::Light);
+        assert!(!s.dark(true));
+        s.set_theme(ThemeSetting::System);
+        assert!(s.dark(true));
+        s.set_accent(2);
+        assert_eq!(s.accent, 2);
+    }
+}

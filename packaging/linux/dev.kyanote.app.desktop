@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Kyanote
+GenericName=Markdown Notes
+Comment=Tus notas, en cristal
+Exec=kyanote %F
+Icon=kyanote
+Terminal=false
+Categories=Office;TextEditor;
+MimeType=text/markdown;
+Keywords=notes;markdown;vault;obsidian;
+StartupWMClass=dev.kyanote.app

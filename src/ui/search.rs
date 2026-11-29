@@ -1,0 +1,218 @@
+//! Full-text and `#tag` search across the vault.
+
+use rune::tok::type_;
+use rune::{El, ScrollSpec, TextStyle, Tx, col, el, icon, row, text, text_input};
+
+use crate::icons;
+use crate::motion::MicroMotion;
+use crate::state::State;
+use crate::theme::Palette;
+
+pub fn overlay(s: &State, p: &Palette) -> El {
+    let Some(search) = &s.search else { return el() };
+    let t = s.t();
+
+    let field = text_input(&search.query, TextStyle::new(16.0, 400.0).lh(22.0))
+        .key("search-input")
+        .autofocus()
+        .single_line()
+        .w_full()
+        .color(p.text)
+        .placeholder(t.search_all_placeholder, p.faint)
+        .caret(p.accent, p.accent.alpha(0.24))
+        .on_edit(|s: &mut State| &mut s.search.as_mut().expect("search open").query)
+        .on_input_change(|s: &mut State, _: &mut Tx| s.search_changed())
+        .on_input_key(|s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx| s.search_key(ev, tx))
+        .on_submit(|s: &mut State, tx: &mut Tx| {
+            let path = s
+                .search
+                .as_ref()
+                .and_then(|search| search.hits.first())
+                .map(|hit| hit.path.clone());
+            if let Some(path) = path {
+                s.search = None;
+                s.open_note(&path, tx);
+            }
+        });
+
+    let query = search.query.text.trim().to_string();
+    let mut results = col().key("search-results").w_full().gap(1.0).padding(4.0);
+
+    if query.is_empty() {
+        let tags = s.all_tags();
+        if tags.is_empty() {
+            results = results.child(hint(p, t.search_hint));
+        } else {
+            results = results.child(
+                text(t.tags)
+                    .key("search-tags-head")
+                    .font(type_::SECTION)
+                    .color(p.faint)
+                    .padding(6.0),
+            );
+            for (tag, count) in tags.into_iter().take(24) {
+                let target = tag.clone();
+                results = results.child(
+                    row()
+                        .key(format!("search-tag-{tag}"))
+                        .role("button")
+                        .label(format!("#{tag}"))
+                        .w_full()
+                        .h(30.0)
+                        .px(8.0)
+                        .gap(8.0)
+                        .center_y()
+                        .radius(5.0)
+                        .hover(p.hover)
+                        .on_press_tx(move |s: &mut State, _: &mut Tx| s.open_tag_search(&target))
+                        .child(icon(&icons::HASH, 13.0).color(p.accent))
+                        .child(
+                            text(format!("#{tag}"))
+                                .font(type_::LABEL)
+                                .color(p.text)
+                                .grow(1.0),
+                        )
+                        .child(text(count.to_string()).font(type_::SECTION).color(p.faint)),
+                );
+            }
+        }
+    } else if search.hits.is_empty() {
+        results = results.child(hint(
+            p,
+            if search.loading {
+                t.search_loading
+            } else {
+                t.search_no_results
+            },
+        ));
+    } else {
+        for (index, hit) in search.hits.iter().enumerate() {
+            let path = hit.path.clone();
+            let selected = index == search.selected;
+            let parent = hit.path.rsplit_once('/').map(|(dir, _)| dir.to_string());
+            let mut labels = col().gap(0.0).grow(1.0).min_w(0.0);
+            labels = labels.child(
+                text(format!(
+                    "{}{}",
+                    hit.title,
+                    if hit.line > 0 {
+                        format!("  ·  línea {}", hit.line)
+                    } else {
+                        String::new()
+                    }
+                ))
+                .font(type_::LABEL)
+                .color(p.text)
+                .truncate(),
+            );
+            if let Some(parent) = parent {
+                labels = labels.child(text(parent).font(type_::SECTION).color(p.faint).truncate());
+            }
+            if !hit.snippet.is_empty() && hit.line > 0 {
+                labels = labels.child(
+                    text(hit.snippet.clone())
+                        .font(type_::SECTION)
+                        .color(p.muted)
+                        .truncate(),
+                );
+            }
+            results = results.child(
+                row()
+                    .key(format!("search-hit-{index}"))
+                    .role("button")
+                    .label(hit.title.clone())
+                    .w_full()
+                    .h(52.0)
+                    .px(8.0)
+                    .gap(9.0)
+                    .center_y()
+                    .radius(5.0)
+                    .fill(if selected {
+                        p.accent_soft
+                    } else {
+                        rune::Color::BLACK.alpha(0.0)
+                    })
+                    .hover(p.hover)
+                    .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+                        s.search = None;
+                        s.open_note(&path, tx);
+                    })
+                    .child(icon(&icons::FILE_TEXT, 14.0).color(if selected {
+                        p.accent
+                    } else {
+                        p.faint
+                    }))
+                    .child(labels)
+                    .child(if selected {
+                        text("↵").font(type_::SECTION).color(p.faint)
+                    } else {
+                        text("").font(type_::SECTION)
+                    }),
+            );
+        }
+    }
+
+    let panel = col()
+        .key("search")
+        .w(620.0)
+        .max_w(620.0)
+        .gap(8.0)
+        .padding(12.0)
+        .radius(12.0)
+        .fill(p.card)
+        .border(1.0, p.border)
+        .shadow(24.0, 52.0, rune::Color::BLACK.alpha(0.4))
+        .micro_dialog()
+        .child(
+            row()
+                .w_full()
+                .center_y()
+                .gap(8.0)
+                .child(icon(&icons::SEARCH, 16.0).color(p.accent))
+                .child(
+                    text(t.search_all)
+                        .font(type_::TITLE)
+                        .color(p.text)
+                        .grow(1.0),
+                )
+                .child(
+                    row()
+                        .key("search-close")
+                        .role("button")
+                        .label(t.cancel)
+                        .size(24.0, 24.0)
+                        .center()
+                        .radius(5.0)
+                        .hover(p.hover)
+                        .on_press(|s: &mut State| s.search = None)
+                        .child(icon(&icons::CLOSE, 14.0).color(p.faint)),
+                ),
+        )
+        .child(el().py(2.0).child(field))
+        .child(
+            results
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .w_full()
+                .h(360.0)
+                .min_h(0.0),
+        );
+
+    el().key("search-layer")
+        .w_full()
+        .h_full()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(rune::Color::BLACK.alpha(0.42))
+        .center()
+        .modal(true, |s: &mut State| s.search = None)
+        .child(panel)
+}
+
+fn hint(p: &Palette, message: &str) -> El {
+    text(message)
+        .key("search-hint")
+        .font(type_::SECTION)
+        .color(p.faint)
+        .padding(8.0)
+}

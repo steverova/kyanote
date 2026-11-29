@@ -1,0 +1,603 @@
+//! End-to-end tests: a real `State`, a real vault worker, a temporary vault on disk, and the
+//! actual view wired into Rune's headless `Runtime`. Every test drives the UI through the same
+//! pointer and keyboard entry points a window uses.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use rune::{Env, Key, KeyEvent, Mods, Runtime};
+
+use crate::format::{self, Format};
+use crate::i18n::Lang;
+use crate::state::{self, MenuTarget, Mode, State, ThemeSetting};
+use crate::view;
+
+struct E2e {
+    rt: Option<Runtime<State>>,
+    dir: PathBuf,
+    out: Vec<PathBuf>,
+}
+
+impl E2e {
+    fn new(name: &str, files: &[(&str, &str)]) -> E2e {
+        let dir = std::env::temp_dir().join(format!("kyanote-e2e-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for (path, text) in files {
+            let full = dir.join(path);
+            if let Some(parent) = full.parent() {
+                fs::create_dir_all(parent).unwrap();
+            }
+            fs::write(full, text).unwrap();
+        }
+
+        let mut s = state::init();
+        s.io.spawn(Arc::new(|| {}));
+        s.open_vault(dir.clone());
+        let mut rt = Runtime::new(
+            s,
+            view::view,
+            (1180.0, 760.0),
+            Env {
+                system_dark: true,
+                scale: 2.0,
+            },
+        );
+        rt.poll = Some(state::poll);
+        rt.on_key = Some(state::on_key);
+        rt.frame(0.0);
+
+        let mut app = E2e {
+            rt: Some(rt),
+            dir,
+            out: Vec::new(),
+        };
+        assert!(app.wait(|s| s.root.is_some()), "the vault opens");
+        app
+    }
+
+    fn rt(&mut self) -> &mut Runtime<State> {
+        self.rt.as_mut().expect("runtime")
+    }
+
+    fn state(&self) -> &State {
+        &self.rt.as_ref().expect("runtime").state
+    }
+
+    fn state_mut(&mut self) -> &mut State {
+        &mut self.rt.as_mut().expect("runtime").state
+    }
+
+    fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// A clean directory outside the vault, so the file watcher does not race an export.
+    fn out_dir(&mut self, name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("kyanote-e2e-out-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        self.out.push(dir.clone());
+        dir
+    }
+
+    fn frame(&mut self) {
+        self.rt().frame(0.0);
+    }
+
+    fn refresh(&mut self) {
+        self.rt().invalidate();
+        self.frame();
+    }
+
+    fn wait(&mut self, mut ready: impl FnMut(&State) -> bool) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(15) {
+            self.rt().frame(0.01);
+            if ready(self.state()) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        false
+    }
+
+    fn click(&mut self, key: &str) {
+        let (x, y) = self
+            .rt()
+            .find(key)
+            .unwrap_or_else(|| panic!("missing element {key:?}"));
+        let rt = self.rt();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+    }
+
+    fn click_at(&mut self, x: f32, y: f32) {
+        let rt = self.rt();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+    }
+
+    fn right_click(&mut self, key: &str) {
+        let (x, y) = self
+            .rt()
+            .find(key)
+            .unwrap_or_else(|| panic!("missing element {key:?}"));
+        let rt = self.rt();
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        rt.frame(0.0);
+    }
+
+    fn key(&mut self, key: KeyEvent) {
+        self.rt().key(key);
+        self.frame();
+    }
+
+    fn type_text(&mut self, text: &str) {
+        self.key(KeyEvent {
+            key: Key::Text(text.into()),
+            mods: Mods::default(),
+        });
+    }
+
+    fn command(&mut self, c: char) {
+        self.key(KeyEvent {
+            key: Key::Command(c),
+            mods: Mods::default(),
+        });
+    }
+
+    fn command_shift(&mut self, c: char) {
+        self.key(KeyEvent {
+            key: Key::Command(c),
+            mods: Mods {
+                shift: true,
+                ..Mods::default()
+            },
+        });
+    }
+
+    fn open_note(&mut self, path: &str) {
+        self.click(&format!("row-{path}"));
+        assert!(
+            self.wait(|s| s.current.as_deref() == Some(path) && !s.loading),
+            "note {path:?} opens"
+        );
+    }
+
+    fn source_mode(&mut self) {
+        self.state_mut().set_mode(Mode::Source);
+        self.refresh();
+    }
+}
+
+impl Drop for E2e {
+    fn drop(&mut self) {
+        drop(self.rt.take());
+        let _ = fs::remove_dir_all(&self.dir);
+        for dir in &self.out {
+            let _ = fs::remove_dir_all(dir);
+        }
+    }
+}
+
+#[test]
+fn e2e_edit_types_and_autosaves_to_disk() {
+    let mut app = E2e::new("edit", &[("Nota.md", "# Hola\n")]);
+    app.open_note("Nota.md");
+    app.source_mode();
+
+    let len = app.state().editor.text.len();
+    app.state_mut().editor.set_caret(len);
+    app.refresh();
+    app.click("editor");
+    app.type_text(" mundo");
+
+    assert!(app.state().editor.text.contains("mundo"));
+    assert!(app.wait(|s| !s.dirty), "the worker saves the note");
+    let saved = fs::read_to_string(app.dir().join("Nota.md")).unwrap();
+    assert!(saved.contains("mundo"), "the edit is on disk: {saved:?}");
+}
+
+#[test]
+fn e2e_tabs_open_switch_close_and_create() {
+    let mut app = E2e::new("tabs", &[("A.md", "# A\n"), ("B.md", "# B\n")]);
+    app.open_note("A.md");
+
+    app.right_click("row-B.md");
+    app.click("ctx-new-tab");
+    assert!(
+        app.wait(|s| s.tabs.len() == 2 && s.current.as_deref() == Some("B.md")),
+        "B opens in a second tab"
+    );
+
+    app.click("tab-0");
+    assert!(
+        app.wait(|s| s.current.as_deref() == Some("A.md")),
+        "clicking a tab restores its buffer"
+    );
+    assert_eq!(app.state().editor.text, "# A\n");
+
+    app.click("tab-close");
+    assert!(
+        app.wait(|s| s.tabs.len() == 1 && s.current.as_deref() == Some("B.md")),
+        "closing the active tab activates the next one"
+    );
+
+    app.click("new-tab");
+    assert!(
+        app.wait(|s| s.tabs.len() == 2),
+        "the + button creates and opens a note"
+    );
+    assert!(app.state().current.is_some());
+}
+
+#[test]
+fn e2e_toolbar_formatting_toggles_and_reports_active() {
+    let mut app = E2e::new("toolbar", &[("Nota.md", "# Hola\n\nTexto de prueba\n")]);
+    app.open_note("Nota.md");
+    app.source_mode();
+
+    let len = app.state().editor.text.len();
+    app.state_mut().editor.set_selection(0, len);
+    app.refresh();
+
+    app.click("bold");
+    let wrapped = app.state().editor.text.clone();
+    assert!(
+        wrapped.starts_with("**") && wrapped.ends_with("**"),
+        "{wrapped:?}"
+    );
+    assert!(format::active(&app.state().editor, Format::Bold));
+
+    app.click("bold");
+    assert_eq!(app.state().editor.text, "# Hola\n\nTexto de prueba\n");
+    assert!(!format::active(&app.state().editor, Format::Bold));
+
+    let body = app
+        .state()
+        .editor
+        .text
+        .find("Texto")
+        .expect("the body line is present");
+    app.state_mut().editor.set_caret(body);
+    app.refresh();
+    app.click("h2");
+    assert!(app.state().editor.text.contains("## Texto"));
+    assert!(format::active(&app.state().editor, Format::Heading2));
+    app.click("h2");
+    assert_eq!(app.state().editor.text, "# Hola\n\nTexto de prueba\n");
+}
+
+#[test]
+fn e2e_context_menu_closes_outside_and_the_actions_menu_exports() {
+    let mut app = E2e::new("menu", &[("Nota.md", "# Hola\n")]);
+    app.open_note("Nota.md");
+
+    app.right_click("row-Nota.md");
+    assert!(
+        app.state().menu.is_some(),
+        "right click opens the note menu"
+    );
+    app.click_at(40.0, 500.0);
+    assert!(app.state().menu.is_none(), "an outside click dismisses it");
+
+    app.click("note-actions");
+    assert!(matches!(
+        app.state().menu.as_ref().map(|m| &m.target),
+        Some(MenuTarget::Actions)
+    ));
+    for key in ["ctx-export-pdf", "ctx-export-md", "ctx-export-html"] {
+        assert!(app.rt().find(key).is_some(), "{key} is in the menu");
+    }
+    app.click_at(40.0, 500.0);
+    assert!(app.state().menu.is_none());
+}
+
+#[test]
+fn e2e_export_markdown_and_html_write_real_files() {
+    let mut app = E2e::new("export", &[("Nota.md", "# Hola\n\nCuerpo de la nota.\n")]);
+    app.open_note("Nota.md");
+    let source = app.state().editor.text.clone();
+    let out = app.out_dir("export");
+    let md = out.join("salida.md");
+    let html = out.join("salida.html");
+    let _ = fs::remove_file(&md);
+    let _ = fs::remove_file(&html);
+
+    app.click("note-actions");
+    app.click("ctx-export-md");
+    app.frame();
+    let md_name = {
+        let (kind, options) = app.rt().file_dialog().expect("Markdown save dialog");
+        assert_eq!(kind, rune::FileDialogKind::Save);
+        options.file_name.clone().unwrap()
+    };
+    assert_eq!(md_name, "Nota.md");
+    app.rt().resolve_file_dialog(Some(md.clone())).unwrap();
+    assert!(
+        app.wait(|_| md.exists()),
+        "the Markdown export reaches disk: {:?}",
+        app.state().error
+    );
+    assert_eq!(fs::read_to_string(&md).unwrap(), source);
+
+    app.click("note-actions");
+    app.click("ctx-export-html");
+    app.frame();
+    let html_name = {
+        let (kind, options) = app.rt().file_dialog().expect("HTML save dialog");
+        assert_eq!(kind, rune::FileDialogKind::Save);
+        options.file_name.clone().unwrap()
+    };
+    assert_eq!(html_name, "Nota.html");
+    app.rt().resolve_file_dialog(Some(html.clone())).unwrap();
+    assert!(
+        app.wait(|_| html.exists()),
+        "the HTML export reaches disk: {:?}",
+        app.state().error
+    );
+    let exported = fs::read_to_string(&html).unwrap();
+    assert!(exported.contains("<article>"));
+    assert!(exported.contains("@media print"));
+    assert!(exported.contains("Cuerpo de la nota."));
+}
+
+#[test]
+fn e2e_export_pdf_produces_a_pdf() {
+    if !crate::vault::pdf_engine_available() {
+        eprintln!("skipping PDF E2E: no Chrome/Chromium/wkhtmltopdf/weasyprint installed");
+        return;
+    }
+    let mut app = E2e::new("pdf", &[("Nota.md", "# Hola\n\nCuerpo de la nota.\n")]);
+    app.open_note("Nota.md");
+    let out = app.out_dir("pdf");
+    let pdf = out.join("salida.pdf");
+    let _ = fs::remove_file(&pdf);
+
+    app.click("note-actions");
+    app.click("ctx-export-pdf");
+    app.frame();
+    let name = {
+        let (kind, options) = app.rt().file_dialog().expect("PDF save dialog");
+        assert_eq!(kind, rune::FileDialogKind::Save);
+        options.file_name.clone().unwrap()
+    };
+    assert_eq!(name, "Nota.pdf");
+    app.rt().resolve_file_dialog(Some(pdf.clone())).unwrap();
+
+    let ok = app.wait(|s| {
+        (pdf.exists() && fs::metadata(&pdf).map(|m| m.len() > 100).unwrap_or(false))
+            || s.error.is_some()
+    });
+    assert!(ok, "the PDF export finishes");
+    assert_eq!(app.state().error, None, "the PDF engine succeeded");
+    let bytes = fs::read(&pdf).expect("the PDF exists");
+    assert!(bytes.starts_with(b"%PDF"), "the file is a PDF");
+}
+
+#[test]
+fn e2e_settings_toggles_font_and_preferences() {
+    let mut app = E2e::new("settings", &[("Nota.md", "# Hola\n")]);
+    app.open_note("Nota.md");
+
+    app.click("sidebar-settings");
+    app.frame();
+    assert!(app.rt().find("settings").is_some());
+
+    let size = app.state().editor_size;
+    app.click("size-up");
+    assert!(
+        app.state().editor_size > size,
+        "the size stepper grows the font"
+    );
+
+    let numbers = app.state().line_numbers;
+    app.click("toggle-line-numbers");
+    assert_eq!(app.state().line_numbers, !numbers);
+
+    let wrap = app.state().wrap_lines;
+    app.click("toggle-wrap");
+    assert_eq!(app.state().wrap_lines, !wrap);
+    if app.state().wrap_lines {
+        assert!(!app.state().line_numbers, "wrapping turns the gutter off");
+    }
+
+    let readable = app.state().readable_width;
+    app.click("toggle-readable");
+    assert_eq!(app.state().readable_width, !readable);
+
+    app.click("seg-theme-1");
+    assert_eq!(app.state().theme_setting, ThemeSetting::Light);
+    app.click("accent-2");
+    assert_eq!(app.state().accent, 2);
+    app.click("seg-lang-1");
+    assert_eq!(app.state().lang, Lang::Es);
+
+    app.click("settings-done");
+    assert!(!app.state().settings_open);
+    assert_eq!(app.state().mode, Mode::Source);
+}
+
+#[test]
+fn e2e_switcher_search_and_palette_navigate() {
+    let mut app = E2e::new(
+        "nav",
+        &[("Idea.md", "# Idea\n\n#idea\n"), ("Otra.md", "# Otra\n")],
+    );
+
+    app.command('o');
+    assert!(app.state().switcher.is_some(), "Cmd-O opens the switcher");
+    app.type_text("Otra");
+    app.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    assert!(
+        app.wait(|s| s.current.as_deref() == Some("Otra.md")),
+        "Enter opens the first switcher match"
+    );
+
+    app.command_shift('f');
+    assert!(app.state().search.is_some(), "Cmd-Shift-F opens search");
+    app.type_text("Idea");
+    assert!(
+        app.wait(|s| s
+            .search
+            .as_ref()
+            .is_some_and(|search| !search.hits.is_empty())),
+        "full-text search finds the note"
+    );
+    app.click("search-hit-0");
+    assert!(
+        app.wait(|s| s.current.as_deref() == Some("Idea.md") && s.search.is_none()),
+        "clicking a hit opens the note"
+    );
+
+    app.command('p');
+    assert!(app.state().palette.is_some(), "Cmd-P opens the palette");
+    app.type_text("PDF");
+    app.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    app.frame();
+    assert!(
+        app.rt().file_dialog().is_some(),
+        "the palette runs the PDF export command"
+    );
+    app.rt().resolve_file_dialog(None).unwrap();
+    app.frame();
+    assert!(app.state().palette.is_none());
+}
+
+#[test]
+fn e2e_modes_switch_and_source_has_the_gutter_and_toolbar() {
+    let mut app = E2e::new(
+        "modes",
+        &[("Nota.md", "# Hola\n\nUn párrafo con **negrita**.\n")],
+    );
+    app.open_note("Nota.md");
+
+    app.click("mode-preview");
+    assert_eq!(app.state().mode, Mode::Preview);
+    assert!(app.rt().find("preview").is_some());
+    assert!(app.rt().find("format-toolbar").is_none());
+
+    app.click("mode-hybrid");
+    assert_eq!(app.state().mode, Mode::Hybrid);
+    assert!(app.rt().find("hybrid-blocks").is_some());
+
+    app.click("mode-source");
+    assert_eq!(app.state().mode, Mode::Source);
+    assert!(app.rt().find("format-toolbar").is_some());
+    assert!(
+        app.rt().find("line-numbers").is_some(),
+        "the source gutter is mounted"
+    );
+}
+
+#[test]
+fn e2e_daily_note_frontmatter_table_and_graph_are_reachable() {
+    let mut app = E2e::new(
+        "features",
+        &[
+            (
+                "Nota.md",
+                "---\nestado: listo\n---\n\n# Nota\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n",
+            ),
+            ("Otra.md", "# Otra\n"),
+        ],
+    );
+    app.open_note("Nota.md");
+    app.source_mode();
+
+    // Frontmatter editor (the toolbar scrolls; the command is the same).
+    app.state_mut().open_frontmatter_editor();
+    app.refresh();
+    assert!(app.rt().find("frontmatter-dialog").is_some());
+    app.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    assert!(app.state().frontmatter_editor.is_none());
+
+    // Table grid: put the caret in the table and use the toolbar/menu command.
+    let at = app
+        .state()
+        .editor
+        .text
+        .find("| A |")
+        .expect("the table is in the note");
+    app.state_mut().editor.set_caret(at);
+    app.refresh();
+    app.state_mut().edit_table_at_cursor();
+    assert!(app.state().table_editor.is_some(), "the table editor opens");
+    app.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+
+    // Daily note and graph are reachable.
+    app.command_shift('d');
+    assert!(
+        app.wait(|s| s
+            .current
+            .as_deref()
+            .is_some_and(|p| p.contains("Diario") || p.contains("Daily"))),
+        "the daily note opens"
+    );
+    app.state_mut().open_graph(false);
+    app.refresh();
+    assert!(app.state().graph_open);
+    assert!(
+        app.rt().find("graph").is_some(),
+        "the graph overlay renders"
+    );
+}
+
+#[test]
+fn e2e_welcome_opens_a_vault_and_remembers_recent() {
+    // `init()` starts at the welcome screen; opening a vault through the recent list is covered
+    // by the state tests, so here we check the visible welcome screen before opening one.
+    let dir = std::env::temp_dir().join(format!("kyanote-e2e-welcome-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("Nota.md"), "# Hola\n").unwrap();
+
+    let mut s = state::init();
+    s.io.spawn(Arc::new(|| {}));
+    let mut rt = Runtime::new(
+        s,
+        view::view,
+        (1180.0, 760.0),
+        Env {
+            system_dark: true,
+            scale: 2.0,
+        },
+    );
+    rt.poll = Some(state::poll);
+    rt.on_key = Some(state::on_key);
+    rt.frame(0.0);
+    assert!(rt.state.root.is_none());
+    assert!(rt.find("welcome").is_some() || rt.find("open-vault").is_some());
+
+    rt.state.open_vault(dir.clone());
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(8) {
+        rt.frame(0.01);
+        if rt.state.root.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    assert_eq!(rt.state.root.as_deref(), Some(dir.as_path()));
+    drop(rt);
+    let _ = fs::remove_dir_all(&dir);
+}
