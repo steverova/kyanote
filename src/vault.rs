@@ -115,6 +115,10 @@ pub enum Command {
     ReadSplit {
         path: String,
     },
+    CreateFolder {
+        parent: String,
+        name: String,
+    },
     ReplaceAll {
         query: String,
         replacement: String,
@@ -438,6 +442,23 @@ fn handle(
             Ok(text) => emit(events, wake, Event::SplitLoaded { path, text }),
             Err(err) => emit(events, wake, Event::Error(err)),
         },
+        Command::CreateFolder { parent, name } => {
+            match create_folder(root.as_deref(), &parent, &name) {
+                Ok(()) => {
+                    if let Some(root) = &root {
+                        emit(
+                            events,
+                            wake,
+                            Event::Vault {
+                                root: root.clone(),
+                                notes: scan(root),
+                            },
+                        );
+                    }
+                }
+                Err(err) => emit(events, wake, Event::Error(err)),
+            }
+        }
         Command::ReplaceAll { query, replacement } => {
             match replace_all(root.as_deref(), &query, &replacement) {
                 Ok((count, paths)) => emit(events, wake, Event::Replaced { count, paths }),
@@ -1146,6 +1167,20 @@ fn file_url(path: &Path) -> String {
         }
     }
     out
+}
+
+fn create_folder(root: Option<&Path>, parent: &str, name: &str) -> Result<(), String> {
+    let root = root.ok_or_else(|| "No hay un vault abierto".to_string())?;
+    let full = if parent.is_empty() {
+        root.join(name)
+    } else {
+        root.join(parent.replace('/', std::path::MAIN_SEPARATOR_STR))
+            .join(name)
+    };
+    if full.exists() {
+        return Err(format!("Ya existe {}", full.display()));
+    }
+    fs::create_dir_all(&full).map_err(|err| format!("No se pudo crear {}: {err}", full.display()))
 }
 
 fn capture_note(root: Option<&Path>, name: &str, text: &str) -> Result<String, String> {

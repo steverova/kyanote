@@ -184,6 +184,7 @@ pub enum MenuTarget {
     Note(String),
     Folder(String),
     Vault,
+    Sidebar,
     Actions,
 }
 
@@ -195,6 +196,11 @@ pub struct ContextMenu {
 
 pub struct RenameDialog {
     pub from: String,
+    pub value: TextEdit,
+}
+
+pub struct NewFolder {
+    pub parent: String,
     pub value: TextEdit,
 }
 
@@ -235,6 +241,8 @@ pub struct State {
     pub link_popup: Option<LinkPopup>,
     pub search: Option<SearchState>,
     pub quick_capture: Option<TextEdit>,
+    pub quick_capture_shortcut: bool,
+    pub pending_relaunch: bool,
     pub split: Option<SplitPreview>,
     pub palette: Option<PaletteState>,
     pub frontmatter_editor: Option<TextEdit>,
@@ -273,6 +281,7 @@ pub struct State {
     pub status: Status,
     pub error: Option<String>,
     pub confirm: Option<Confirm>,
+    pub new_folder: Option<NewFolder>,
     pub menu: Option<ContextMenu>,
     pub rename: Option<RenameDialog>,
     pub tabs: Vec<String>,
@@ -299,6 +308,14 @@ pub struct State {
 
 fn rich_editor(text: impl Into<String>) -> TextEdit {
     TextEdit::new(text).rich().allow_color(true)
+}
+
+pub fn quick_capture_shortcut_enabled() -> bool {
+    #[cfg(test)]
+    let prefs = Prefs::memory();
+    #[cfg(not(test))]
+    let prefs = Prefs::open("dev.kyanote.app");
+    prefs.get::<bool>("quick_capture_shortcut").unwrap_or(false)
 }
 
 pub fn init() -> State {
@@ -337,6 +354,7 @@ pub fn init() -> State {
         .round();
     let recent = prefs.get::<Vec<String>>("recent").unwrap_or_default();
     let recent_notes = prefs.get::<Vec<String>>("recent_notes").unwrap_or_default();
+    let quick_capture_shortcut = prefs.get::<bool>("quick_capture_shortcut").unwrap_or(false);
     let last = prefs
         .get::<String>("last_vault")
         .filter(|p| Path::new(p).is_dir())
@@ -377,6 +395,8 @@ pub fn init() -> State {
         link_popup: None,
         search: None,
         quick_capture: None,
+        quick_capture_shortcut,
+        pending_relaunch: false,
         split: None,
         palette: None,
         frontmatter_editor: None,
@@ -415,6 +435,7 @@ pub fn init() -> State {
         status: Status::Idle,
         error: None,
         confirm: None,
+        new_folder: None,
         menu: None,
         rename: None,
         tabs: Vec::new(),
@@ -475,14 +496,20 @@ pub fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
         }
     }
     changed |= s.expire_copy_feedback(Instant::now());
+    if s.pending_relaunch {
+        s.pending_relaunch = false;
+        tx.relaunch();
+        changed = true;
+    }
     changed
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.rename.is_some() || s.confirm.is_some() {
+    if s.rename.is_some() || s.confirm.is_some() || s.new_folder.is_some() {
         if ev.key == Key::Escape {
             s.rename = None;
             s.confirm = None;
+            s.new_folder = None;
             s.font_picker = false;
             s.frontmatter_editor = None;
             s.table_editor = None;
@@ -1039,9 +1066,6 @@ impl State {
     }
 
     pub fn open_split_preview(&mut self, path: &str) {
-        if self.current.as_deref() == Some(path) {
-            return;
-        }
         self.split = Some(SplitPreview {
             path: path.to_string(),
             text: String::new(),
@@ -1049,6 +1073,14 @@ impl State {
         self.io.send(Command::ReadSplit {
             path: path.to_string(),
         });
+    }
+
+    pub fn toggle_quick_capture_shortcut(&mut self) {
+        self.quick_capture_shortcut = !self.quick_capture_shortcut;
+        let _ = self
+            .prefs
+            .set("quick_capture_shortcut", &self.quick_capture_shortcut);
+        self.pending_relaunch = true;
     }
 
     pub fn open_quick_capture(&mut self) {
@@ -1534,6 +1566,35 @@ hr{{border-color:#ccc}}\
         if let Some(confirm) = self.confirm.take() {
             self.io.send(Command::Delete { path: confirm.path });
         }
+    }
+
+    pub fn start_new_folder(&mut self, parent: &str) {
+        let mut value = TextEdit::new(self.t().new_folder_default);
+        value.set_selection(0, value.text.len());
+        self.new_folder = Some(NewFolder {
+            parent: parent.to_string(),
+            value,
+        });
+        self.menu = None;
+    }
+
+    pub fn submit_new_folder(&mut self) {
+        let Some(folder) = self.new_folder.take() else {
+            return;
+        };
+        let name = folder.value.text.trim().trim_matches('/').to_string();
+        if name.is_empty()
+            || name.contains('/')
+            || name.contains('\\')
+            || name == ".."
+            || name == "."
+        {
+            return;
+        }
+        self.io.send(Command::CreateFolder {
+            parent: folder.parent,
+            name,
+        });
     }
 
     pub fn start_rename(&mut self, path: &str) {
@@ -2622,6 +2683,7 @@ pub fn scenes() -> &'static [Scene] {
         ("source", source_scene),
         ("switcher", switcher_scene),
         ("menu", menu_scene),
+        ("sidebar-menu", sidebar_menu_scene),
         ("rename", rename_scene),
         ("confirm", confirm_scene),
         ("fonts", fonts_scene),
@@ -2669,6 +2731,11 @@ fn switcher_scene(s: &mut State) {
     s.switcher = Some(Switcher {
         query: TextEdit::new(""),
     });
+}
+
+fn sidebar_menu_scene(s: &mut State) {
+    demo(s);
+    s.open_menu(120.0, 500.0, MenuTarget::Sidebar);
 }
 
 fn menu_scene(s: &mut State) {

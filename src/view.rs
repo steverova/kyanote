@@ -67,6 +67,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.rename.is_some() {
         root = root.child(ui::dialogs::rename(s, &p));
     }
+    if s.new_folder.is_some() {
+        root = root.child(ui::dialogs::new_folder(s, &p));
+    }
     if s.confirm.is_some() {
         root = root.child(ui::dialogs::confirm(s, &p));
     }
