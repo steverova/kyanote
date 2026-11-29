@@ -21,6 +21,7 @@ use rune::{App, AppSpec, Tx};
 use single_instance::Forwarded;
 
 fn main() {
+    rune::set_app_id("dev.kyanote.app");
     if let Err(err) =
         rune::set_app_icon(include_bytes!("../assets/kyanote-crystal-icon.png").to_vec())
     {
