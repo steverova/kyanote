@@ -26,8 +26,9 @@ use single_instance::Forwarded;
 static APP_HANDLE: OnceLock<AppHandle<state::State>> = OnceLock::new();
 
 fn main() {
-    rune::set_app_id("dev.kyanote.app.dev");
-    if let Err(err) = rune::set_app_icon(include_bytes!("../assets/kyanote-dev-icon.png").to_vec())
+    rune::set_app_id("dev.kyanote.app");
+    if let Err(err) =
+        rune::set_app_icon(include_bytes!("../assets/kyanote-crystal-icon.png").to_vec())
     {
         eprintln!("kyanote: no se pudo fijar el icono de la app: {err}");
     }
@@ -37,14 +38,14 @@ fn main() {
         setup: Some(state::setup),
         poll: Some(state::poll),
         on_key: Some(state::on_key),
-        ..AppSpec::new("Kyanote Dev", (1180.0, 760.0), state::init, view::view)
+        ..AppSpec::new("Kyanote", (1180.0, 760.0), state::init, view::view)
     };
     let app = App::new(spec).titlebar(rune::Titlebar::new(44.0));
     let app = if state::quick_capture_shortcut_enabled() {
         app.global_shortcut_named(
             "ctrl+alt+n",
             "quick-capture",
-            "Captura rápida de Kyanote Dev",
+            "Captura rápida de Kyanote",
             quick_capture_shortcut,
         )
     } else {

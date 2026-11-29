@@ -2,38 +2,38 @@
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product
     Id="*"
-    Name="Kyanote Dev"
+    Name="Kyanote"
     Language="1033"
     Version="$(var.Version).0"
-    Manufacturer="Kyanote Dev"
-    UpgradeCode="3afc70bd-5f8c-4590-863c-b4f90879459d">
+    Manufacturer="Kyanote"
+    UpgradeCode="570c3ec5-7218-4f83-948c-5fb35daed717">
     <Package
       InstallerVersion="500"
       Compressed="yes"
       InstallScope="perMachine"/>
-    <MajorUpgrade DowngradeErrorMessage="Ya hay una versión más nueva de Kyanote Dev instalada."/>
-    <Media Id="1" Cabinet="KyanoteDev.cab" EmbedCab="yes"/>
-    <Icon Id="KyanoteDevIcon" SourceFile="assets/kyanote-dev.ico"/>
-    <Property Id="ARPPRODUCTICON" Value="KyanoteDevIcon"/>
+    <MajorUpgrade DowngradeErrorMessage="Ya hay una versión más nueva de Kyanote instalada."/>
+    <Media Id="1" Cabinet="Kyanote.cab" EmbedCab="yes"/>
+    <Icon Id="KyanoteIcon" SourceFile="assets/kyanote.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="KyanoteIcon"/>
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
-        <Directory Id="APPLICATIONFOLDER" Name="Kyanote Dev">
-          <Component Id="KyanoteDevExe" Guid="c1d42444-3c72-4e39-b80a-5aaabd64e874">
-            <File Id="KyanoteDevExeFile" Source="dist/Kyanote-Dev.exe" KeyPath="yes">
+        <Directory Id="APPLICATIONFOLDER" Name="Kyanote">
+          <Component Id="KyanoteExe" Guid="6fc60f67-0c3e-4c68-ae8c-99860891be39">
+            <File Id="KyanoteExeFile" Source="dist/Kyanote.exe" KeyPath="yes">
               <Shortcut
                 Id="StartMenuShortcut"
                 Directory="ProgramMenuFolder"
-                Name="Kyanote Dev"
+                Name="Kyanote"
                 WorkingDirectory="APPLICATIONFOLDER"
                 Advertise="no"
-                Icon="KyanoteDevIcon"/>
+                Icon="KyanoteIcon"/>
               <Shortcut
                 Id="DesktopShortcut"
                 Directory="DesktopFolder"
-                Name="Kyanote Dev"
+                Name="Kyanote"
                 WorkingDirectory="APPLICATIONFOLDER"
                 Advertise="no"
-                Icon="KyanoteDevIcon"/>
+                Icon="KyanoteIcon"/>
             </File>
           </Component>
         </Directory>
@@ -41,8 +41,8 @@
       <Directory Id="ProgramMenuFolder"/>
       <Directory Id="DesktopFolder"/>
     </Directory>
-    <Feature Id="MainFeature" Title="Kyanote Dev" Level="1">
-      <ComponentRef Id="KyanoteDevExe"/>
+    <Feature Id="MainFeature" Title="Kyanote" Level="1">
+      <ComponentRef Id="KyanoteExe"/>
     </Feature>
   </Product>
 </Wix>

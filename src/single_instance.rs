@@ -90,7 +90,7 @@ mod unix {
         let user = std::env::var("USER")
             .or_else(|_| std::env::var("LOGNAME"))
             .unwrap_or_else(|_| "user".into());
-        base.join(format!("kyanote-dev-{user}.sock"))
+        base.join(format!("kyanote-{user}.sock"))
     }
 
     fn forward(path: &Path, payload: &str) -> bool {
@@ -145,7 +145,7 @@ mod tcp {
     use super::{Forwarded, dispatch};
     use rune::{AppHandle, Tx};
 
-    const PORT: u16 = 47_822;
+    const PORT: u16 = 47_821;
 
     fn addr() -> SocketAddr {
         SocketAddr::from(([127, 0, 0, 1], PORT))

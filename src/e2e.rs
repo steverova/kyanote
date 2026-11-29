@@ -656,6 +656,29 @@ fn e2e_experimental_board_toggles_and_adds_cards() {
 }
 
 #[test]
+fn e2e_board_is_opt_in_from_settings() {
+    let mut app = E2e::new("board-optin", &[("Nota.md", "# Nota\n")]);
+    app.open_note("Nota.md");
+    assert!(!app.state().board_enabled, "the board is off by default");
+    assert!(
+        app.rt().find("open-board").is_none(),
+        "the topbar board button is hidden until enabled"
+    );
+    app.click("sidebar-settings");
+    assert!(
+        app.rt().find("toggle-board").is_some(),
+        "Settings exposes the board toggle"
+    );
+    app.click("toggle-board");
+    app.click("settings-done");
+    assert!(app.state().board_enabled);
+    assert!(
+        app.rt().find("open-board").is_some(),
+        "enabling it reveals the board button"
+    );
+}
+
+#[test]
 fn e2e_board_moves_resizes_draws_and_pans() {
     let mut app = E2e::new("board-tools", &[("Nota.md", "# Nota\n")]);
     app.open_note("Nota.md");

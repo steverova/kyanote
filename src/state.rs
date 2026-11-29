@@ -424,7 +424,7 @@ pub fn quick_capture_shortcut_enabled() -> bool {
     #[cfg(test)]
     let prefs = Prefs::memory();
     #[cfg(not(test))]
-    let prefs = Prefs::open("dev.kyanote.app.dev");
+    let prefs = Prefs::open("dev.kyanote.app");
     prefs.get::<bool>("quick_capture_shortcut").unwrap_or(false)
 }
 
@@ -432,7 +432,7 @@ pub fn init() -> State {
     #[cfg(test)]
     let prefs = Prefs::memory();
     #[cfg(not(test))]
-    let prefs = Prefs::open("dev.kyanote.app.dev");
+    let prefs = Prefs::open("dev.kyanote.app");
 
     let lang_setting = LangSetting::from_pref(prefs.get::<String>("language").as_deref());
     let theme_setting = ThemeSetting::from_pref(prefs.get::<String>("theme").as_deref());
@@ -2329,7 +2329,7 @@ impl State {
                     .trim_end_matches(".md")
                     .to_string()
             })
-            .unwrap_or_else(|| "Kyanote Dev".into())
+            .unwrap_or_else(|| "Kyanote".into())
     }
 
     fn html_document(&self) -> (String, String) {
@@ -2631,7 +2631,7 @@ hr{{border-color:#ccc}}\
             return;
         };
         let Ok(executable) = std::env::current_exe() else {
-            self.error = Some("No se pudo ubicar el ejecutable de Kyanote Dev".into());
+            self.error = Some("No se pudo ubicar el ejecutable de Kyanote".into());
             return;
         };
         if let Err(err) = std::process::Command::new(executable)
@@ -3370,7 +3370,7 @@ hr{{border-color:#ccc}}\
                         self.open_note(&target, tx);
                     }
                 }
-                tx.set_title(format!("{} — Kyanote Dev", self.vault_name()));
+                tx.set_title(format!("{} — Kyanote", self.vault_name()));
             }
             Event::Opened {
                 path,
@@ -3418,7 +3418,7 @@ hr{{border-color:#ccc}}\
                 }
                 self.request_images();
                 tx.set_title(format!(
-                    "{} — Kyanote Dev",
+                    "{} — Kyanote",
                     path.rsplit('/').next().unwrap_or(&path)
                 ));
                 tx.focus("editor", false);
@@ -3470,7 +3470,7 @@ hr{{border-color:#ccc}}\
                     self.current = Some(to.clone());
                     let _ = self.prefs.set("last_note", &to);
                     tx.set_title(format!(
-                        "{} — Kyanote Dev",
+                        "{} — Kyanote",
                         to.rsplit('/').next().unwrap_or(&to)
                     ));
                 }

@@ -52,7 +52,7 @@ pub fn view(s: &State, p: &Palette, cx: &mut Cx<State>) -> El {
         .fill(p.bg)
         .window_drag()
         .micro_chrome()
-        .child(text("Kyanote Dev").font(type_::TITLE).color(p.accent))
+        .child(text("Kyanote").font(type_::TITLE).color(p.accent))
         .child(spacer());
     if inside {
         titlebar = titlebar.child(super::window_controls(maximized, p, t));
@@ -144,7 +144,7 @@ pub fn view(s: &State, p: &Palette, cx: &mut Cx<State>) -> El {
                                     col()
                                         .gap(0.0)
                                         .child(
-                                            text("Kyanote Dev")
+                                            text("Kyanote")
                                                 .font(TextStyle::new(26.0, 650.0))
                                                 .color(p.text),
                                         )

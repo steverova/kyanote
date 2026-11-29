@@ -190,7 +190,7 @@ pub fn overlay(s: &State, p: &Palette, dark: bool) -> El {
                 .gap(7.0)
                 .child(icon(&icons::INFO, 12.0).color(p.faint))
                 .child(
-                    text(format!("Kyanote Dev {}", env!("CARGO_PKG_VERSION")))
+                    text(format!("Kyanote {}", env!("CARGO_PKG_VERSION")))
                         .font(type_::SECTION)
                         .color(p.faint),
                 )

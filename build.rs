@@ -6,14 +6,14 @@
 use std::path::PathBuf;
 
 fn main() {
-    println!("cargo:rerun-if-changed=assets/kyanote-dev.ico");
+    println!("cargo:rerun-if-changed=assets/kyanote.ico");
     println!("cargo:rerun-if-changed=assets/kyanote.manifest");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
 
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
-    let icon = std::fs::canonicalize("assets/kyanote-dev.ico").expect("assets/kyanote-dev.ico");
+    let icon = std::fs::canonicalize("assets/kyanote.ico").expect("assets/kyanote.ico");
     let manifest =
         std::fs::canonicalize("assets/kyanote.manifest").expect("assets/kyanote.manifest");
     let version = std::env::var("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION");
@@ -37,13 +37,13 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "Kyanote Dev"
-      VALUE "FileDescription", "Kyanote Dev"
+      VALUE "CompanyName", "Kyanote"
+      VALUE "FileDescription", "Kyanote"
       VALUE "FileVersion", "{version}"
-      VALUE "InternalName", "KyanoteDev"
-      VALUE "LegalCopyright", "Kyanote Dev"
-      VALUE "OriginalFilename", "Kyanote-Dev.exe"
-      VALUE "ProductName", "Kyanote Dev"
+      VALUE "InternalName", "Kyanote"
+      VALUE "LegalCopyright", "Kyanote"
+      VALUE "OriginalFilename", "Kyanote.exe"
+      VALUE "ProductName", "Kyanote"
       VALUE "ProductVersion", "{version}"
     END
   END
