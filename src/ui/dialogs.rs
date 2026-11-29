@@ -66,6 +66,63 @@ pub fn rename(s: &State, p: &Palette) -> El {
     layer("rename-layer", panel)
 }
 
+pub fn new_folder(s: &State, p: &Palette) -> El {
+    let Some(dialog) = &s.new_folder else {
+        return el();
+    };
+    let t = s.t();
+    let field = text_input(&dialog.value, TextStyle::new(15.0, 400.0).lh(21.0))
+        .key("new-folder-input")
+        .autofocus()
+        .single_line()
+        .w_full()
+        .color(p.text)
+        .caret(p.accent, p.accent.alpha(0.24))
+        .on_edit(|s: &mut State| &mut s.new_folder.as_mut().expect("new folder open").value)
+        .on_submit(|s: &mut State, _: &mut Tx| s.submit_new_folder());
+
+    let panel = col()
+        .key("new-folder-dialog")
+        .w(420.0)
+        .gap(10.0)
+        .padding(18.0)
+        .radius(12.0)
+        .fill(p.card)
+        .border(1.0, p.border)
+        .shadow(24.0, 50.0, rune::Color::BLACK.alpha(0.38))
+        .micro_dialog()
+        .child(text(t.new_folder).font(type_::TITLE).color(p.text))
+        .child(
+            text(t.new_folder_hint)
+                .font(type_::SECTION)
+                .color(p.faint)
+                .wrap(),
+        )
+        .child(el().py(2.0).child(field))
+        .child(
+            row()
+                .w_full()
+                .justify_end()
+                .gap(8.0)
+                .child(button(
+                    "new-folder-cancel",
+                    t.cancel,
+                    p,
+                    ButtonKind::Secondary,
+                    |s: &mut State, _| s.new_folder = None,
+                ))
+                .child(button(
+                    "new-folder-create",
+                    t.create,
+                    p,
+                    ButtonKind::Primary,
+                    |s: &mut State, _| s.submit_new_folder(),
+                )),
+        );
+
+    layer("new-folder-layer", panel)
+}
+
 pub fn confirm(s: &State, p: &Palette) -> El {
     let Some(confirm) = &s.confirm else {
         return el();
@@ -128,6 +185,8 @@ fn layer(key: &'static str, panel: El) -> El {
         .modal(true, |s: &mut State| {
             if s.rename.is_some() {
                 s.rename = None;
+            } else if s.new_folder.is_some() {
+                s.new_folder = None;
             } else {
                 s.confirm = None;
             }

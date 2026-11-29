@@ -133,6 +133,13 @@ impl E2e {
         rt.frame(0.0);
     }
 
+    fn right_click_at(&mut self, x: f32, y: f32) {
+        let rt = self.rt();
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        rt.frame(0.0);
+    }
+
     fn right_click(&mut self, key: &str) {
         let (x, y) = self
             .rt()
@@ -618,6 +625,47 @@ fn e2e_experimental_board_toggles_and_adds_cards() {
 }
 
 #[test]
+fn e2e_new_board_from_sidebar() {
+    let mut app = E2e::new("new-board", &[("A.md", "# A\n")]);
+    app.open_note("A.md");
+    app.click("sidebar-settings");
+    app.click("toggle-board");
+    app.click("settings-done");
+    app.right_click_at(120.0, 500.0);
+    assert!(matches!(
+        app.state().menu.as_ref().map(|menu| &menu.target),
+        Some(crate::state::MenuTarget::Sidebar)
+    ));
+    app.click("ctx-sidebar-new-board");
+    assert!(app.state().board_open);
+    assert!(app.state().board_cards.is_empty());
+}
+
+#[test]
+fn e2e_sidebar_context_menu_creates_a_folder() {
+    let mut app = E2e::new("sidebar-menu", &[("A.md", "# A\n")]);
+    app.open_note("A.md");
+    app.right_click_at(120.0, 500.0);
+    assert!(matches!(
+        app.state().menu.as_ref().map(|menu| &menu.target),
+        Some(crate::state::MenuTarget::Sidebar)
+    ));
+    app.click("ctx-sidebar-new-folder");
+    app.frame();
+    assert!(app.state().new_folder.is_some());
+    app.type_text("Proyectos");
+    app.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    let folder = app.dir().join("Proyectos");
+    assert!(
+        app.wait(|_| folder.is_dir()),
+        "the folder is created on disk"
+    );
+}
+
+#[test]
 fn e2e_sidebar_views_and_vault_menu() {
     let mut app = E2e::new("views", &[("A.md", "# A\n"), ("B.md", "# B\n")]);
     app.open_note("A.md");
@@ -652,6 +700,14 @@ fn e2e_split_preview_opens_and_closes() {
     assert!(app.rt().find("split-pane").is_some());
     app.click("split-close");
     assert!(app.state().split.is_none());
+
+    app.right_click("row-A.md");
+    app.click("ctx-split");
+    assert!(
+        app.wait(|s| s.split.as_ref().is_some_and(|split| split.path == "A.md")),
+        "open to side also works on the current note"
+    );
+    app.click("split-close");
 }
 
 #[test]

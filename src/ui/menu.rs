@@ -3,6 +3,7 @@
 use rune::tok::type_;
 use rune::{El, Icon, Tx, col, el, icon, row, text};
 
+use super::open_folder;
 use crate::icons;
 use crate::motion::MicroMotion;
 use crate::state::{MenuTarget, State};
@@ -18,6 +19,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         MenuTarget::Note(_) => 480.0,
         MenuTarget::Folder(_) => 250.0,
         MenuTarget::Vault => 220.0,
+        MenuTarget::Sidebar => 190.0,
         MenuTarget::Actions => 150.0,
     };
     let x = menu.x.clamp(8.0, (view_w - width - 8.0).max(8.0));
@@ -102,6 +104,17 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                     move |s, tx| s.close_tab(index, tx),
                 ));
             }
+            let pth = path.clone();
+            panel = panel.child(item(
+                "ctx-new-folder",
+                &icons::FOLDER_PLUS,
+                t.new_folder,
+                p,
+                false,
+                move |s, _| {
+                    s.start_new_folder(&pth);
+                },
+            ));
             let pinned = s.is_pinned(path);
             let pth = path.clone();
             panel = panel.child(item(
@@ -269,6 +282,61 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                 |s, _| {
                     s.open_settings();
                 },
+            ));
+        }
+        MenuTarget::Sidebar => {
+            panel = panel.child(heading(p, &s.vault_name()));
+            panel = panel.child(item(
+                "ctx-sidebar-new-note",
+                &icons::FILE_PLUS,
+                t.new_note,
+                p,
+                false,
+                |s, _| s.new_note(),
+            ));
+            panel = panel.child(item(
+                "ctx-sidebar-new-folder",
+                &icons::FOLDER_PLUS,
+                t.new_folder,
+                p,
+                false,
+                |s, _| s.start_new_folder(""),
+            ));
+            if s.board_enabled {
+                panel = panel.child(item(
+                    "ctx-sidebar-new-board",
+                    &icons::BOARD,
+                    t.new_board,
+                    p,
+                    false,
+                    |s, _| s.new_board(),
+                ));
+            }
+            panel = panel.child(separator(p, &mut separator_index));
+            panel = panel.child(item(
+                "ctx-sidebar-refresh",
+                &icons::REFRESH,
+                t.refresh,
+                p,
+                false,
+                |s, _| s.rescan(),
+            ));
+            panel = panel.child(item(
+                "ctx-sidebar-open",
+                &icons::FOLDER_OPEN,
+                t.open_another,
+                p,
+                false,
+                |s, tx| open_folder(tx, s.t().open_vault_title),
+            ));
+            panel = panel.child(separator(p, &mut separator_index));
+            panel = panel.child(item(
+                "ctx-sidebar-settings",
+                &icons::SETTINGS,
+                t.settings,
+                p,
+                false,
+                |s, _| s.open_settings(),
             ));
         }
         MenuTarget::Actions => {

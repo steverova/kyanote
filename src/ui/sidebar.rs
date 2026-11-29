@@ -259,6 +259,9 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         .h_full()
         .fill(p.sidebar)
         .border_sides([0.0, 1.0, 0.0, 0.0], p.border)
+        .on_secondary_press(|s: &mut State, press, _| {
+            s.open_menu(press.x, press.y, MenuTarget::Sidebar)
+        })
         .child(views_bar(s, p, t))
         .child(header)
         .child(el().px(10.0).pb(4.0).child(search))

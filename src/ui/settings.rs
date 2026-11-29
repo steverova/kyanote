@@ -1,7 +1,7 @@
 //! Settings: language, theme, accent, editor font and text size.
 
 use rune::tok::type_;
-use rune::{Color, El, Icon, Tx, col, el, icon, row, text};
+use rune::{Color, El, Icon, ScrollSpec, Tx, col, el, icon, row, text};
 
 use crate::i18n::{LangSetting, Strings};
 use crate::icons;
@@ -15,12 +15,17 @@ pub fn overlay(s: &State, p: &Palette, dark: bool) -> El {
         .key("settings")
         .w(560.0)
         .max_w(560.0)
-        .gap(10.0)
-        .padding(20.0)
+        .h_full()
+        .max_h(728.0)
+        .gap(6.0)
+        .padding(16.0)
         .radius(14.0)
         .fill(p.card)
         .border(1.0, p.border)
         .shadow(26.0, 60.0, Color::BLACK.alpha(0.4))
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
         .micro_dialog()
         .child(header(s, p, t))
         .child(el().h(2.0))
@@ -69,6 +74,19 @@ pub fn overlay(s: &State, p: &Palette, dark: bool) -> El {
                 None,
                 s.board_enabled,
                 |s: &mut State| s.toggle_board(),
+            ),
+        ))
+        .child(setting_row(
+            p,
+            &icons::COMMAND,
+            t.quick_capture_shortcut,
+            toggle_switch(
+                p,
+                t,
+                "toggle-quick-shortcut",
+                Some("Ctrl+Alt+N"),
+                s.quick_capture_shortcut,
+                |s: &mut State| s.toggle_quick_capture_shortcut(),
             ),
         ))
         .child(setting_row(
@@ -211,7 +229,7 @@ pub fn overlay(s: &State, p: &Palette, dark: bool) -> El {
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(Color::BLACK.alpha(0.42))
         .center()
-        .padding(24.0)
+        .padding(16.0)
         .modal(true, |s: &mut State| s.settings_open = false)
         .child(panel)
 }
