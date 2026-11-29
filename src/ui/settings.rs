@@ -58,6 +58,19 @@ pub fn overlay(s: &State, p: &Palette, dark: bool) -> El {
             t.accent,
             accents(s, p, dark),
         ))
+        .child(setting_row(
+            p,
+            &icons::WINDOW,
+            t.window_controls,
+            toggle_switch(
+                p,
+                t,
+                "toggle-window-controls",
+                Some(t.inside_app),
+                s.window_controls_inside,
+                |s: &mut State| s.toggle_window_controls(),
+            ),
+        ))
         .child(el().h(2.0))
         .child(section_title(p, &icons::GLOBE, t.language))
         .child(setting_row(
@@ -168,11 +181,17 @@ fn header(s: &State, p: &Palette, t: &Strings) -> El {
                 .grow(1.0),
         )
         .child(
-            text("×")
+            row()
                 .key("settings-close")
-                .font(type_::TITLE)
-                .color(p.faint)
-                .on_press(|s: &mut State| s.settings_open = false),
+                .role("button")
+                .label(t.close)
+                .size(26.0, 26.0)
+                .center()
+                .radius(6.0)
+                .hover(p.hover)
+                .on_press(|s: &mut State| s.settings_open = false)
+                .micro_press()
+                .child(icon(&icons::CLOSE, 14.0).color(p.faint)),
         )
 }
 

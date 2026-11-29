@@ -413,6 +413,10 @@ fn e2e_settings_toggles_font_and_preferences() {
     app.click("toggle-readable");
     assert_eq!(app.state().readable_width, !readable);
 
+    let controls = app.state().window_controls_inside;
+    app.click("toggle-window-controls");
+    assert_eq!(app.state().window_controls_inside, !controls);
+
     app.click("seg-theme-1");
     assert_eq!(app.state().theme_setting, ThemeSetting::Light);
     app.click("accent-2");
@@ -559,6 +563,97 @@ fn e2e_daily_note_frontmatter_table_and_graph_are_reachable() {
     assert!(
         app.rt().find("graph").is_some(),
         "the graph overlay renders"
+    );
+}
+
+#[test]
+fn e2e_sidebar_views_and_vault_menu() {
+    let mut app = E2e::new("views", &[("A.md", "# A\n"), ("B.md", "# B\n")]);
+    app.open_note("A.md");
+
+    app.click("view-bookmarks");
+    assert!(app.rt().find("bookmarks").is_some(), "bookmarks view");
+    app.click("view-recent");
+    assert!(app.rt().find("recent-notes").is_some(), "recent view");
+    app.click("view-files");
+    assert!(app.rt().find("tree").is_some(), "files view");
+
+    app.click("vault-switch");
+    assert!(app.state().vault_menu, "the compact vault menu opens");
+    assert!(app.rt().find("vault-menu").is_some());
+    app.click_at(500.0, 300.0);
+    assert!(
+        !app.state().vault_menu,
+        "outside click closes the vault menu"
+    );
+}
+
+#[test]
+fn e2e_split_preview_opens_and_closes() {
+    let mut app = E2e::new("split", &[("A.md", "# A\n"), ("B.md", "# B\n")]);
+    app.open_note("A.md");
+    app.right_click("row-B.md");
+    app.click("ctx-split");
+    assert!(
+        app.wait(|s| s.split.as_ref().is_some_and(|split| !split.text.is_empty())),
+        "the side preview loads"
+    );
+    assert!(app.rt().find("split-pane").is_some());
+    app.click("split-close");
+    assert!(app.state().split.is_none());
+}
+
+#[test]
+fn e2e_quick_capture_creates_a_note() {
+    let mut app = E2e::new("capture", &[("Nota.md", "# Nota\n")]);
+    app.state_mut().open_quick_capture();
+    app.refresh();
+    app.click("capture-input");
+    app.type_text("Una idea desde captura");
+    app.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    assert!(
+        app.state().quick_capture.is_none(),
+        "Enter closes the capture box"
+    );
+    assert!(
+        app.wait(|s| s.notes.iter().any(|n| n.path.starts_with("Capturas/"))),
+        "the captured note lands in the tree: {:?}",
+        app.state().error
+    );
+    let captured = app
+        .state()
+        .notes
+        .iter()
+        .find(|n| n.path.starts_with("Capturas/"))
+        .map(|n| n.path.clone())
+        .unwrap();
+    let text = std::fs::read_to_string(app.dir().join(&captured)).unwrap();
+    assert!(text.contains("Una idea desde captura"));
+}
+
+#[test]
+fn e2e_copy_code_feedback_appears() {
+    let mut app = E2e::new(
+        "copy",
+        &[(
+            "Nota.md",
+            "# Nota\n\n\u{60}\u{60}\u{60}js\nconsole.log(1);\n\u{60}\u{60}\u{60}\n",
+        )],
+    );
+    app.open_note("Nota.md");
+    app.click("mode-preview");
+    app.frame();
+    app.click("copy-code");
+    assert!(
+        app.state().copied_code.is_some(),
+        "the code block is marked copied"
+    );
+    assert!(
+        app.rt().find("copy-feedback").is_some(),
+        "the check feedback mounts"
     );
 }
 

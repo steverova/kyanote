@@ -3,7 +3,6 @@
 use rune::tok::type_;
 use rune::{Align, El, Family, ScrollSpec, TextStyle, Tx, col, el, icon, row, text, text_input};
 
-use super::icon_button;
 use crate::i18n::Strings;
 use crate::icons;
 use crate::motion::MicroMotion;
@@ -25,6 +24,27 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
             Mode::Preview => preview(s, p, dark),
         }
     };
+    let body = if let Some(split) = &s.split {
+        row()
+            .key("split-view")
+            .w_full()
+            .grow(1.0)
+            .min_w(0.0)
+            .min_h(0.0)
+            .child(
+                col()
+                    .key("split-primary")
+                    .w(0.0)
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .h_full()
+                    .child(body),
+            )
+            .child(el().w(1.0).h_full().fill(p.border))
+            .child(split_pane(s, p, dark, split))
+    } else {
+        body
+    };
 
     col()
         .key("note-pane")
@@ -42,7 +62,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
 }
 
 fn tab_bar(s: &State, p: &Palette, t: &Strings) -> El {
-    let mut strip = row().key("tabs").h_full().gap(1.0).scroll_x();
+    let mut strip = row().key("tabs").h_full().gap(3.0).px(4.0).scroll_x();
     for (index, path) in s.tabs.iter().enumerate() {
         let active = index == s.active_tab;
         let dirty = if active {
@@ -69,10 +89,9 @@ fn tab_bar(s: &State, p: &Palette, t: &Strings) -> El {
             .on_secondary_press(move |s: &mut State, press, _| {
                 s.open_menu(press.x, press.y, MenuTarget::Note(menu_path.clone()));
             })
-            .child(icon(&icons::FILE_TEXT, 13.0).color(if active { p.accent } else { p.faint }))
             .child(
                 text(title)
-                    .font(type_::LABEL)
+                    .font(if active { type_::TITLE } else { type_::LABEL })
                     .color(if active { p.text } else { p.muted })
                     .truncate()
                     .grow(1.0),
@@ -93,18 +112,20 @@ fn tab_bar(s: &State, p: &Palette, t: &Strings) -> El {
             .label(t.close_tab)
             .size(20.0, 20.0)
             .center()
+            .self_center()
             .radius(4.0)
             .hover(p.hover)
             .on_press_tx(move |s: &mut State, tx: &mut Tx| s.close_tab(index, tx))
             .micro_press()
-            .child(icon(&icons::CLOSE, 12.0).color(p.faint));
+            .child(icon(&icons::CLOSE, 13.0).color(if active { p.muted } else { p.faint }));
         let tab = row()
             .key(format!("tab-{index}"))
             .h_full()
             .max_w(196.0)
             .min_w(108.0)
-            .fill(if active { p.editor } else { p.sidebar })
-            .border_sides([if active { 2.0 } else { 0.0 }, 0.0, 0.0, 0.0], p.accent)
+            .pr(6.0)
+            .corners([8.0, 8.0, 0.0, 0.0])
+            .fill(if active { p.editor } else { p.panel })
             .on_secondary_press({
                 let path = path.clone();
                 move |s: &mut State, press, _| {
@@ -115,23 +136,118 @@ fn tab_bar(s: &State, p: &Palette, t: &Strings) -> El {
             .child(close);
         strip = strip.child(tab);
     }
+    strip = strip.child(
+        row()
+            .key("new-tab")
+            .role("button")
+            .label(t.new_note)
+            .help(t.new_note)
+            .size(30.0, 30.0)
+            .center()
+            .radius(6.0)
+            .hover(p.hover)
+            .on_press(|s: &mut State| s.new_note())
+            .micro_press()
+            .self_center()
+            .child(icon(&icons::PLUS, 15.0).color(p.muted)),
+    );
 
     row()
         .key("tabbar")
         .w_full()
         .h(38.0)
+        .pt(4.0)
         .fill(p.sidebar)
         .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
         .child(strip.grow(1.0).min_w(0.0).h_full())
-        .child(el().key("new-tab-wrap").px(6.0).center().child(icon_button(
-            "new-tab",
-            &icons::PLUS,
-            t.new_note,
-            p,
-            |s: &mut State, _| {
-                s.new_note();
-            },
-        )))
+}
+
+fn split_pane(s: &State, p: &Palette, dark: bool, split: &crate::state::SplitPreview) -> El {
+    let t = s.t();
+    let title = split
+        .path
+        .rsplit('/')
+        .next()
+        .unwrap_or(&split.path)
+        .trim_end_matches(".md")
+        .to_string();
+    let path = split.path.clone();
+    let rendered = if split.text.is_empty() {
+        text(t.loading_note)
+            .font(type_::BODY)
+            .color(p.faint)
+            .padding(24.0)
+    } else {
+        super::markdown::render(s, p, dark, &split.text, false)
+    };
+    col()
+        .key("split-pane")
+        .w(0.0)
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .fill(p.editor)
+        .child(
+            row()
+                .key("split-head")
+                .w_full()
+                .h(38.0)
+                .px(10.0)
+                .gap(8.0)
+                .center_y()
+                .fill(p.sidebar)
+                .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
+                .child(icon(&icons::FILE_TEXT, 13.0).color(p.muted))
+                .child(
+                    text(title)
+                        .font(type_::LABEL)
+                        .color(p.muted)
+                        .truncate()
+                        .grow(1.0),
+                )
+                .child(
+                    row()
+                        .key("split-edit")
+                        .role("button")
+                        .label(t.edit)
+                        .h(24.0)
+                        .px(7.0)
+                        .center()
+                        .radius(5.0)
+                        .hover(p.hover)
+                        .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+                            let path = path.clone();
+                            s.split = None;
+                            s.open_note(&path, tx);
+                        })
+                        .micro_press()
+                        .child(text(t.edit).font(type_::SECTION).color(p.accent)),
+                )
+                .child(
+                    row()
+                        .key("split-close")
+                        .role("button")
+                        .label(t.close)
+                        .size(22.0, 22.0)
+                        .center()
+                        .radius(5.0)
+                        .hover(p.hover)
+                        .on_press(|s: &mut State| s.split = None)
+                        .micro_press()
+                        .child(icon(&icons::CLOSE, 12.0).color(p.faint)),
+                ),
+        )
+        .child(
+            col()
+                .key("split-scroll")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(el().w_full().max_w(760.0).padding(24.0).child(rendered)),
+        )
 }
 
 fn source(s: &State, p: &Palette) -> El {

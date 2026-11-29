@@ -23,6 +23,14 @@ pub fn popover_transition() -> Transition {
         .springs(SpringPair::new(motion::MORPH, motion::MORPH_EXIT))
 }
 
+/// A tiny check that pops in where "Copy" was.
+pub fn copy_feedback() -> Transition {
+    Transition::scale(0.7)
+        .allow_small_scale()
+        .combined(Transition::opacity())
+        .springs(SpringPair::new(motion::POP, motion::SNAP_EXIT))
+}
+
 /// A modal panel: barely scales in place so it does not grow from nothing.
 pub fn dialog_transition() -> Transition {
     Transition::scale(0.985)

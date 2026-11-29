@@ -1,7 +1,7 @@
 //! Kyanote's screens and shared chrome.
 
 use rune::tok::type_;
-use rune::{Color, Drag, El, Icon, Phase, Tx, col, el, icon, row, spacer, text};
+use rune::{Color, Cx, Drag, El, Icon, Phase, Tx, col, el, icon, row, spacer, text};
 
 use crate::icons;
 use crate::motion::MicroMotion;
@@ -19,16 +19,24 @@ pub mod link_popup;
 pub mod markdown;
 pub mod menu;
 pub mod panel;
+pub mod quick_capture;
 pub mod search;
 pub mod settings;
 pub mod sidebar;
 pub mod switcher;
 pub mod table_editor;
 pub mod toolbar;
+pub mod vault_menu;
 pub mod vault_switcher;
 pub mod welcome;
 
-pub fn workspace(s: &State, p: &Palette, dark: bool) -> El {
+pub fn workspace(s: &State, p: &Palette, dark: bool, cx: &mut Cx<State>) -> El {
+    let insets = cx.chrome_insets();
+    let inside = s.window_controls_inside && insets.height > 0.0;
+    let maximized = cx.is_maximized();
+    let leading = if inside { 0.0 } else { insets.leading };
+    let trailing = if inside { 0.0 } else { insets.trailing };
+
     let t = s.t();
     let title = s
         .current
@@ -45,12 +53,14 @@ pub fn workspace(s: &State, p: &Palette, dark: bool) -> El {
         .key("topbar")
         .w_full()
         .h(44.0)
-        .px(12.0)
+        .pl(12.0 + leading)
+        .pr(12.0 + trailing)
         .gap(10.0)
         .center_y()
         .fill(p.sidebar)
         .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
         .micro_chrome()
+        .window_drag()
         .child(icon_toggle(
             "toggle-sidebar",
             &icons::PANEL_LEFT,
@@ -125,7 +135,8 @@ pub fn workspace(s: &State, p: &Palette, dark: bool) -> El {
                 let (width, _) = s.viewport.get();
                 s.open_menu((width - 264.0).max(8.0), 50.0, MenuTarget::Actions);
             },
-        ));
+        ))
+        .children(inside.then(|| window_controls(maximized, p, t)));
 
     let mut body = row().key("body").w_full().grow(1.0).min_w(0.0).min_h(0.0);
     if s.show_sidebar {
@@ -185,6 +196,67 @@ pub fn workspace(s: &State, p: &Palette, dark: bool) -> El {
         .child(top)
         .child(body)
         .child(status)
+}
+
+pub(crate) fn window_controls(maximized: bool, p: &Palette, t: &crate::i18n::Strings) -> El {
+    let mut row = row().key("window-controls").gap(2.0).center_y();
+    row = row.child(el().w(1.0).h(18.0).fill(p.border).mr(4.0));
+    row = row.child(window_button(
+        "win-minimize",
+        &icons::MINIMIZE,
+        t.minimize_window,
+        p,
+        false,
+        |_: &mut State, tx: &mut Tx| tx.minimize(),
+    ));
+    let (glyph, label) = if maximized {
+        (&icons::COPY, t.restore_window)
+    } else {
+        (&icons::MAXIMIZE, t.maximize_window)
+    };
+    row = row.child(window_button(
+        "win-maximize",
+        glyph,
+        label,
+        p,
+        false,
+        |_: &mut State, tx: &mut Tx| tx.toggle_maximized(),
+    ));
+    row.child(window_button(
+        "win-close",
+        &icons::CLOSE,
+        t.close_window,
+        p,
+        true,
+        |_: &mut State, tx: &mut Tx| tx.close_window(),
+    ))
+}
+
+fn window_button(
+    key: &'static str,
+    glyph: &'static Icon,
+    label: &str,
+    p: &Palette,
+    danger: bool,
+    f: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .help(label)
+        .size(30.0, 28.0)
+        .center()
+        .radius(6.0)
+        .hover(if danger {
+            p.danger.alpha(0.16)
+        } else {
+            p.hover
+        })
+        .on_press_tx(f)
+        .micro_controls()
+        .press_scale(0.94)
+        .child(icon(glyph, 14.0).color(p.muted))
 }
 
 fn mode_button(s: &State, p: &Palette) -> El {

@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use rune::prefs::Prefs;
 use rune::{Image, ImageCache, Key, KeyEvent, Mark, MarkRange, TextEdit, Tx};
@@ -111,6 +112,10 @@ pub enum Status {
     Copied,
     Exporting,
     Exported,
+    Capturing,
+    Captured,
+    Replaced(usize),
+    Replacing,
 }
 
 /// A row in the flattened file tree. Directories stay in `rows`; visibility depends on which
@@ -141,6 +146,8 @@ pub struct PaletteState {
 
 pub struct SearchState {
     pub query: TextEdit,
+    pub replace: TextEdit,
+    pub confirm_replace: bool,
     pub req: u64,
     pub hits: Vec<SearchHit>,
     pub selected: usize,
@@ -148,9 +155,21 @@ pub struct SearchState {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SidebarView {
+    Files,
+    Bookmarks,
+    Recent,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DragTarget {
     Sidebar,
     Panel,
+}
+
+pub struct SplitPreview {
+    pub path: String,
+    pub text: String,
 }
 
 pub struct ParkedTab {
@@ -215,6 +234,8 @@ pub struct State {
     pub switcher: Option<Switcher>,
     pub link_popup: Option<LinkPopup>,
     pub search: Option<SearchState>,
+    pub quick_capture: Option<TextEdit>,
+    pub split: Option<SplitPreview>,
     pub palette: Option<PaletteState>,
     pub frontmatter_editor: Option<TextEdit>,
     pub hybrid_active: Option<usize>,
@@ -224,6 +245,7 @@ pub struct State {
     pub graph_open: bool,
     pub graph_global: bool,
     pub vault_switcher: bool,
+    pub vault_menu: bool,
     pub frontmatter_range: Option<(usize, usize)>,
     pub history_back: Vec<String>,
     pub history_forward: Vec<String>,
@@ -241,6 +263,9 @@ pub struct State {
     pub font_query: TextEdit,
     pub editor_size: f32,
     pub line_numbers: bool,
+    pub copied_code: Option<usize>,
+    pub copied_at: Option<Instant>,
+    pub window_controls_inside: bool,
     pub wrap_lines: bool,
     pub readable_width: bool,
     pub zoom_accum: f32,
@@ -258,6 +283,8 @@ pub struct State {
     pub new_tab_pending: bool,
     pub sidebar_w: f32,
     pub panel_w: f32,
+    pub sidebar_view: SidebarView,
+    pub recent_notes: Vec<String>,
     pub last_note: Option<String>,
     pub start_note: Option<String>,
     pub pending_open: Option<PathBuf>,
@@ -293,6 +320,7 @@ pub fn init() -> State {
     let line_numbers = prefs.get::<bool>("line_numbers").unwrap_or(true);
     let wrap_lines = prefs.get::<bool>("wrap_lines").unwrap_or(!line_numbers);
     let readable_width = prefs.get::<bool>("readable_width").unwrap_or(true);
+    let window_controls_inside = prefs.get::<bool>("window_controls_inside").unwrap_or(true);
     let mode = prefs
         .get::<String>("mode")
         .as_deref()
@@ -308,6 +336,7 @@ pub fn init() -> State {
         .clamp(10.0, 28.0)
         .round();
     let recent = prefs.get::<Vec<String>>("recent").unwrap_or_default();
+    let recent_notes = prefs.get::<Vec<String>>("recent_notes").unwrap_or_default();
     let last = prefs
         .get::<String>("last_vault")
         .filter(|p| Path::new(p).is_dir())
@@ -347,6 +376,8 @@ pub fn init() -> State {
         switcher: None,
         link_popup: None,
         search: None,
+        quick_capture: None,
+        split: None,
         palette: None,
         frontmatter_editor: None,
         frontmatter_range: None,
@@ -357,6 +388,7 @@ pub fn init() -> State {
         graph_open: false,
         graph_global: false,
         vault_switcher: false,
+        vault_menu: false,
         history_back: Vec::new(),
         history_forward: Vec::new(),
         navigating: false,
@@ -373,6 +405,9 @@ pub fn init() -> State {
         font_query: TextEdit::new(""),
         editor_size,
         line_numbers,
+        copied_code: None,
+        copied_at: None,
+        window_controls_inside,
         wrap_lines,
         readable_width,
         zoom_accum: 0.0,
@@ -390,6 +425,8 @@ pub fn init() -> State {
         new_tab_pending: false,
         sidebar_w,
         panel_w,
+        sidebar_view: SidebarView::Files,
+        recent_notes,
         last_note,
         start_note,
         pending_open: cli_vault.or(last),
@@ -437,6 +474,7 @@ pub fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
             }
         }
     }
+    changed |= s.expire_copy_feedback(Instant::now());
     changed
 }
 
@@ -524,6 +562,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             s.search = None;
             s.palette = None;
             s.vault_switcher = false;
+            s.vault_menu = false;
             return true;
         }
         _ => {}
@@ -553,6 +592,10 @@ impl State {
             Status::Copied => t.copied.into(),
             Status::Exporting => t.exporting.into(),
             Status::Exported => t.exported.into(),
+            Status::Capturing => t.capturing.into(),
+            Status::Captured => t.captured.into(),
+            Status::Replaced(n) => format!("{n} · {}", t.replaced),
+            Status::Replacing => t.replacing.into(),
         }
     }
 
@@ -652,6 +695,30 @@ impl State {
         let _ = self.prefs.set("editor_size", &self.editor_size);
     }
 
+    pub fn mark_code_copied(&mut self, index: usize) {
+        self.copied_code = Some(index);
+        self.copied_at = Some(Instant::now());
+    }
+
+    pub(crate) fn expire_copy_feedback(&mut self, now: Instant) -> bool {
+        if self
+            .copied_at
+            .is_some_and(|at| now.duration_since(at) >= Duration::from_millis(1400))
+        {
+            self.copied_code = None;
+            self.copied_at = None;
+            return true;
+        }
+        false
+    }
+
+    pub fn toggle_window_controls(&mut self) {
+        self.window_controls_inside = !self.window_controls_inside;
+        let _ = self
+            .prefs
+            .set("window_controls_inside", &self.window_controls_inside);
+    }
+
     pub fn toggle_line_numbers(&mut self) {
         self.line_numbers = !self.line_numbers;
         // The numbered gutter is one row per source line, so it cannot follow soft wraps.
@@ -698,10 +765,28 @@ impl State {
 
     pub fn open_vault_switcher(&mut self) {
         self.vault_switcher = true;
+        self.vault_menu = false;
         self.menu = None;
         self.switcher = None;
         self.search = None;
         self.palette = None;
+    }
+
+    pub fn set_sidebar_view(&mut self, view: SidebarView) {
+        self.sidebar_view = view;
+    }
+
+    pub fn push_recent_note(&mut self, path: &str) {
+        self.recent_notes.retain(|entry| entry != path);
+        self.recent_notes.insert(0, path.to_string());
+        self.recent_notes.truncate(40);
+        let _ = self.prefs.set("recent_notes", &self.recent_notes);
+    }
+
+    pub fn open_vault_menu(&mut self) {
+        self.vault_menu = true;
+        self.vault_switcher = false;
+        self.menu = None;
     }
 
     pub fn remove_vault(&mut self, path: &str) {
@@ -755,6 +840,7 @@ impl State {
 
     pub fn open_note(&mut self, path: &str, tx: &mut Tx) {
         self.record_history(path);
+        self.push_recent_note(path);
         if let Some(index) = self.tabs.iter().position(|tab| tab == path) {
             self.activate_tab(index, tx);
             return;
@@ -775,6 +861,7 @@ impl State {
 
     pub fn open_note_in_new_tab(&mut self, path: &str, tx: &mut Tx) {
         self.record_history(path);
+        self.push_recent_note(path);
         if let Some(index) = self.tabs.iter().position(|tab| tab == path) {
             self.activate_tab(index, tx);
             return;
@@ -949,6 +1036,60 @@ impl State {
             template: "Plantillas/Diaria.md".into(),
             req: self.open_req,
         });
+    }
+
+    pub fn open_split_preview(&mut self, path: &str) {
+        if self.current.as_deref() == Some(path) {
+            return;
+        }
+        self.split = Some(SplitPreview {
+            path: path.to_string(),
+            text: String::new(),
+        });
+        self.io.send(Command::ReadSplit {
+            path: path.to_string(),
+        });
+    }
+
+    pub fn open_quick_capture(&mut self) {
+        self.settings_open = false;
+        self.switcher = None;
+        self.search = None;
+        self.palette = None;
+        self.menu = None;
+        self.link_popup = None;
+        self.quick_capture = Some(TextEdit::new(""));
+    }
+
+    pub fn submit_quick_capture(&mut self, _tx: &mut Tx) {
+        let Some(edit) = self.quick_capture.take() else {
+            return;
+        };
+        let text = edit.text.trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        let first = text.lines().next().unwrap_or("Captura").trim();
+        let slug: String = first
+            .chars()
+            .take(42)
+            .map(|c| {
+                if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' {
+                    c
+                } else {
+                    ' '
+                }
+            })
+            .collect();
+        let slug = slug.split_whitespace().collect::<Vec<_>>().join(" ");
+        let slug = if slug.is_empty() {
+            "Captura".to_string()
+        } else {
+            slug
+        };
+        let name = format!("Capturas/{} {} {}.md", today_string(), time_string(), slug);
+        self.status = Status::Capturing;
+        self.io.send(Command::Capture { name, text });
     }
 
     pub fn open_palette(&mut self) {
@@ -1758,6 +1899,8 @@ hr{{border-color:#ccc}}\
         self.link_popup = None;
         self.search = Some(SearchState {
             query: TextEdit::new(""),
+            replace: TextEdit::new(""),
+            confirm_replace: false,
             req: 0,
             hits: Vec::new(),
             selected: 0,
@@ -1781,9 +1924,29 @@ hr{{border-color:#ccc}}\
         search.req += 1;
         search.loading = true;
         search.selected = 0;
+        search.confirm_replace = false;
         let req = search.req;
         let query = search.query.text.clone();
         self.io.send(Command::Search { query, req });
+    }
+
+    pub fn replace_all(&mut self, _tx: &mut Tx) {
+        let Some(search) = &mut self.search else {
+            return;
+        };
+        let query = search.query.text.trim().to_string();
+        if query.is_empty() {
+            return;
+        }
+        if !search.confirm_replace {
+            search.confirm_replace = true;
+            return;
+        }
+        search.confirm_replace = false;
+        let replacement = search.replace.text.clone();
+        self.save_now();
+        self.status = Status::Replacing;
+        self.io.send(Command::ReplaceAll { query, replacement });
     }
 
     pub fn search_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -2212,6 +2375,32 @@ hr{{border-color:#ccc}}\
                 self.error = None;
                 let _ = path;
             }
+            Event::SplitLoaded { path, text } => {
+                if let Some(split) = &mut self.split
+                    && split.path == path
+                {
+                    split.text = text;
+                }
+            }
+            Event::Captured { path } => {
+                self.status = Status::Captured;
+                self.error = None;
+                let _note = path;
+                self.io.send(Command::Rescan);
+            }
+            Event::Replaced { count, paths } => {
+                self.status = Status::Replaced(count);
+                self.error = None;
+                if let Some(current) = self.current.clone()
+                    && paths.iter().any(|path| path == &current)
+                {
+                    self.open_req += 1;
+                    self.loading = true;
+                    let req = self.open_req;
+                    self.io.send(Command::Read { path: current, req });
+                }
+                self.search_changed();
+            }
             Event::Imported { links } => {
                 if self.current.is_some() && !links.is_empty() {
                     let text = format!("\n{}\n", links.join("\n"));
@@ -2242,6 +2431,20 @@ hr{{border-color:#ccc}}\
             }
         }
     }
+}
+
+fn time_string() -> String {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
+        % 86_400;
+    format!(
+        "{:02}-{:02}-{:02}",
+        seconds / 3600,
+        (seconds / 60) % 60,
+        seconds % 60
+    )
 }
 
 fn today_string() -> String {
@@ -2428,6 +2631,7 @@ pub fn scenes() -> &'static [Scene] {
         ("graph", graph_scene),
         ("properties", properties_scene),
         ("vaults", vaults_scene),
+        ("vault-menu", vault_menu_scene),
         ("font", font_scene),
         ("no-panel", no_panel_scene),
         ("hybrid", hybrid_scene),
@@ -2524,6 +2728,11 @@ fn no_panel_scene(s: &mut State) {
 fn font_scene(s: &mut State) {
     demo(s);
     s.choose_system_font("DejaVu Sans".into());
+}
+
+fn vault_menu_scene(s: &mut State) {
+    demo(s);
+    s.vault_menu = true;
 }
 
 fn vaults_scene(s: &mut State) {
@@ -2730,6 +2939,16 @@ mod tests {
         assert!(url.starts_with("file://"), "{url}");
         assert!(url.ends_with("Adjuntos/foto%20uno.png"), "{url}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn code_copy_feedback_expires() {
+        let mut s = demo_state();
+        s.mark_code_copied(2);
+        assert_eq!(s.copied_code, Some(2));
+        assert!(!s.expire_copy_feedback(Instant::now()));
+        assert!(s.expire_copy_feedback(Instant::now() + Duration::from_secs(2)));
+        assert_eq!(s.copied_code, None);
     }
 
     #[test]

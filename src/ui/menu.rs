@@ -51,6 +51,17 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
             ));
             let pth = path.clone();
             panel = panel.child(item(
+                "ctx-split",
+                &icons::COLUMNS,
+                t.open_side,
+                p,
+                false,
+                move |s, _| {
+                    s.open_split_preview(&pth);
+                },
+            ));
+            let pth = path.clone();
+            panel = panel.child(item(
                 "ctx-new-window",
                 &icons::WINDOW,
                 t.new_window,

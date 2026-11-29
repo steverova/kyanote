@@ -35,6 +35,54 @@ pub fn overlay(s: &State, p: &Palette) -> El {
             }
         });
 
+    let replace_field = text_input(&search.replace, TextStyle::new(14.0, 400.0).lh(20.0))
+        .key("search-replace")
+        .single_line()
+        .w_full()
+        .color(p.text)
+        .placeholder(t.replace_hint, p.faint)
+        .caret(p.accent, p.accent.alpha(0.24))
+        .on_edit(|s: &mut State| &mut s.search.as_mut().expect("search open").replace)
+        .on_input_change(|s: &mut State, _: &mut Tx| {
+            if let Some(search) = &mut s.search {
+                search.confirm_replace = false;
+            }
+        })
+        .on_submit(|s: &mut State, tx: &mut Tx| s.replace_all(tx));
+
+    let confirm_replace = search.confirm_replace;
+    let replace_button = row()
+        .key("replace-all")
+        .role("button")
+        .label(if confirm_replace {
+            t.confirm_replace
+        } else {
+            t.replace_all
+        })
+        .h(28.0)
+        .px(9.0)
+        .gap(5.0)
+        .center_y()
+        .radius(6.0)
+        .fill(if confirm_replace {
+            p.danger.alpha(0.18)
+        } else {
+            p.accent_soft
+        })
+        .hover(p.hover)
+        .on_press_tx(|s: &mut State, tx: &mut Tx| s.replace_all(tx))
+        .micro_press()
+        .child(icon(&icons::SWITCH, 13.0).color(if confirm_replace { p.danger } else { p.accent }))
+        .child(
+            text(if confirm_replace {
+                t.confirm_replace
+            } else {
+                t.replace_all
+            })
+            .font(type_::LABEL)
+            .color(if confirm_replace { p.danger } else { p.accent }),
+        );
+
     let query = search.query.text.trim().to_string();
     let mut results = col().key("search-results").w_full().gap(1.0).padding(4.0);
 
@@ -190,12 +238,28 @@ pub fn overlay(s: &State, p: &Palette) -> El {
         )
         .child(el().py(2.0).child(field))
         .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(icon(&icons::SWITCH, 14.0).color(p.faint))
+                .child(replace_field.grow(1.0))
+                .child(replace_button),
+        )
+        .children(confirm_replace.then(|| {
+            text(t.confirm_replace_hint)
+                .key("replace-hint")
+                .font(type_::SECTION)
+                .color(p.danger)
+                .padding(4.0)
+        }))
+        .child(
             results
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
                 .w_full()
-                .h(360.0)
+                .h(300.0)
                 .min_h(0.0),
         );
 

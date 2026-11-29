@@ -108,6 +108,17 @@ pub enum Command {
         query: String,
         req: u64,
     },
+    Capture {
+        name: String,
+        text: String,
+    },
+    ReadSplit {
+        path: String,
+    },
+    ReplaceAll {
+        query: String,
+        replacement: String,
+    },
     ExternalChange,
     Shutdown,
 }
@@ -148,6 +159,17 @@ pub enum Event {
     SearchResults {
         req: u64,
         hits: Vec<SearchHit>,
+    },
+    Captured {
+        path: String,
+    },
+    SplitLoaded {
+        path: String,
+        text: String,
+    },
+    Replaced {
+        count: usize,
+        paths: Vec<String>,
     },
     Imported {
         links: Vec<String>,
@@ -407,6 +429,20 @@ fn handle(
                 .map(|root| search_notes(root, &query))
                 .unwrap_or_default();
             emit(events, wake, Event::SearchResults { req, hits });
+        }
+        Command::Capture { name, text } => match capture_note(root.as_deref(), &name, &text) {
+            Ok(path) => emit(events, wake, Event::Captured { path }),
+            Err(err) => emit(events, wake, Event::Error(err)),
+        },
+        Command::ReadSplit { path } => match read_note(root.as_deref(), &path) {
+            Ok(text) => emit(events, wake, Event::SplitLoaded { path, text }),
+            Err(err) => emit(events, wake, Event::Error(err)),
+        },
+        Command::ReplaceAll { query, replacement } => {
+            match replace_all(root.as_deref(), &query, &replacement) {
+                Ok((count, paths)) => emit(events, wake, Event::Replaced { count, paths }),
+                Err(err) => emit(events, wake, Event::Error(err)),
+            }
         }
         Command::Write { path, text, rev } => *pending = Some((path, text, rev)),
         Command::ExternalChange | Command::Shutdown => {}
@@ -1112,6 +1148,84 @@ fn file_url(path: &Path) -> String {
     out
 }
 
+fn capture_note(root: Option<&Path>, name: &str, text: &str) -> Result<String, String> {
+    let root = root.ok_or_else(|| "No hay un vault abierto".to_string())?;
+    let mut relative = name.to_string();
+    let mut full = root.join(relative.replace('/', std::path::MAIN_SEPARATOR_STR));
+    if full.exists() {
+        let stem = relative.trim_end_matches(".md").to_string();
+        for n in 2.. {
+            relative = format!("{stem}-{n}.md");
+            full = root.join(relative.replace('/', std::path::MAIN_SEPARATOR_STR));
+            if !full.exists() {
+                break;
+            }
+        }
+    }
+    if let Some(parent) = full.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|err| format!("No se pudo crear {}: {err}", parent.display()))?;
+    }
+    fs::write(&full, format!("{}\n", text.trim_end()))
+        .map_err(|err| format!("No se pudo guardar {}: {err}", full.display()))?;
+    Ok(relative)
+}
+
+fn replace_all(
+    root: Option<&Path>,
+    query: &str,
+    replacement: &str,
+) -> Result<(usize, Vec<String>), String> {
+    let root = root.ok_or_else(|| "No hay un vault abierto".to_string())?;
+    let query = query.trim();
+    if query.is_empty() {
+        return Err("La búsqueda está vacía".into());
+    }
+    let mut notes = Vec::new();
+    walk(root, root, &mut notes);
+    let mut count = 0;
+    let mut paths = Vec::new();
+    for note in notes {
+        let full = root.join(note.path.replace('/', std::path::MAIN_SEPARATOR_STR));
+        let Ok(bytes) = fs::read(&full) else { continue };
+        let text = String::from_utf8_lossy(&bytes);
+        let (next, found) = replace_text(&text, query, replacement);
+        if found > 0 {
+            fs::write(&full, next)
+                .map_err(|err| format!("No se pudo escribir {}: {err}", full.display()))?;
+            count += found;
+            paths.push(note.path);
+        }
+    }
+    Ok((count, paths))
+}
+
+fn replace_text(text: &str, needle: &str, replacement: &str) -> (String, usize) {
+    if needle.is_empty() {
+        return (text.to_string(), 0);
+    }
+    let lower = text.to_lowercase();
+    let needle_lower = needle.to_lowercase();
+    if lower.len() != text.len() || needle_lower.len() != needle.len() {
+        let count = text.match_indices(needle).count();
+        return (text.replace(needle, replacement), count);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0;
+    let mut count = 0;
+    for (at, _) in lower.match_indices(&needle_lower) {
+        if at < last {
+            continue;
+        }
+        out.push_str(&text[last..at]);
+        out.push_str(replacement);
+        last = at + needle.len();
+        count += 1;
+    }
+    out.push_str(&text[last..]);
+    (out, count)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1140,6 +1254,51 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         panic!("the vault worker sent no matching event");
+    }
+
+    #[test]
+    fn replaces_across_notes_case_insensitively_and_captures() {
+        let dir = std::env::temp_dir().join(format!("kyanote-replace-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.md"), "hola hola\n").unwrap();
+        fs::write(dir.join("b.md"), "HOLA\n").unwrap();
+
+        let mut io = VaultIo::new();
+        let wake: rune::Waker = Arc::new(|| {});
+        io.spawn(wake);
+        io.send(Command::OpenVault(dir.clone()));
+        let _ = wait_until(&io, |event| matches!(event, Event::Vault { .. }));
+
+        io.send(Command::ReplaceAll {
+            query: "hola".into(),
+            replacement: "chau".into(),
+        });
+        match wait_until(&io, |event| matches!(event, Event::Replaced { .. })) {
+            Event::Replaced { count, paths } => {
+                assert_eq!(count, 3, "two in a.md plus one in b.md");
+                assert_eq!(paths.len(), 2);
+            }
+            other => panic!("expected a replacement, got {other:?}"),
+        }
+        assert_eq!(fs::read_to_string(dir.join("a.md")).unwrap(), "chau chau\n");
+        assert_eq!(fs::read_to_string(dir.join("b.md")).unwrap(), "chau\n");
+
+        io.send(Command::Capture {
+            name: "Capturas/Idea.md".into(),
+            text: "Una idea rápida".into(),
+        });
+        match wait_until(&io, |event| matches!(event, Event::Captured { .. })) {
+            Event::Captured { path } => {
+                assert_eq!(path, "Capturas/Idea.md");
+                let saved = fs::read_to_string(dir.join("Capturas/Idea.md")).unwrap();
+                assert!(saved.contains("Una idea rápida"));
+            }
+            other => panic!("expected a capture, got {other:?}"),
+        }
+
+        drop(io);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

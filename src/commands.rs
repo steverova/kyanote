@@ -49,6 +49,12 @@ pub enum CommandId {
     ToggleSidebar,
     PinCurrent,
     CopyPath,
+    MinimizeWindow,
+    MaximizeWindow,
+    CloseWindow,
+    ToggleWindowControls,
+    QuickCapture,
+    OpenSplit,
     Reveal,
     Back,
     Forward,
@@ -268,6 +274,42 @@ impl State {
                 shortcut: "",
             },
             Command {
+                id: CommandId::QuickCapture,
+                label: t.quick_capture.into(),
+                icon: &icons::PLUS,
+                shortcut: "",
+            },
+            Command {
+                id: CommandId::OpenSplit,
+                label: t.open_side.into(),
+                icon: &icons::COLUMNS,
+                shortcut: "",
+            },
+            Command {
+                id: CommandId::MinimizeWindow,
+                label: t.minimize_window.into(),
+                icon: &icons::MINIMIZE,
+                shortcut: "",
+            },
+            Command {
+                id: CommandId::MaximizeWindow,
+                label: t.maximize_window.into(),
+                icon: &icons::MAXIMIZE,
+                shortcut: "",
+            },
+            Command {
+                id: CommandId::CloseWindow,
+                label: t.close_window.into(),
+                icon: &icons::CLOSE,
+                shortcut: "",
+            },
+            Command {
+                id: CommandId::ToggleWindowControls,
+                label: t.window_controls.into(),
+                icon: &icons::WINDOW,
+                shortcut: "",
+            },
+            Command {
                 id: CommandId::ExportHtml,
                 label: t.export_html.into(),
                 icon: &icons::FILE_CODE,
@@ -413,6 +455,23 @@ impl State {
             CommandId::EditTable => self.edit_table_at_cursor(),
             CommandId::GraphLocal => self.open_graph(false),
             CommandId::GraphGlobal => self.open_graph(true),
+            CommandId::QuickCapture => self.open_quick_capture(),
+            CommandId::OpenSplit => {
+                if let Some(path) = self.current.clone() {
+                    let other = self
+                        .notes
+                        .iter()
+                        .find(|note| note.path != path)
+                        .map(|note| note.path.clone());
+                    if let Some(other) = other {
+                        self.open_split_preview(&other);
+                    }
+                }
+            }
+            CommandId::MinimizeWindow => tx.minimize(),
+            CommandId::MaximizeWindow => tx.toggle_maximized(),
+            CommandId::CloseWindow => tx.close_window(),
+            CommandId::ToggleWindowControls => self.toggle_window_controls(),
             CommandId::ExportHtml => self.export_html(tx),
             CommandId::ExportPdf => self.export_pdf(tx),
             CommandId::ExportMarkdown => self.export_markdown(tx),

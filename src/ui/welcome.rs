@@ -3,10 +3,11 @@
 use std::path::PathBuf;
 
 use rune::tok::type_;
-use rune::{El, SurfaceFit, TextStyle, Tx, col, el, icon, row, spacer, text};
+use rune::{Cx, El, SurfaceFit, TextStyle, Tx, col, el, icon, row, spacer, text};
 
 use super::open_folder;
 use crate::icons;
+use crate::motion::MicroMotion;
 use crate::state::{State, Status};
 use crate::theme::Palette;
 
@@ -34,8 +35,28 @@ fn logo(s: &State, p: &Palette) -> El {
         .child(inner)
 }
 
-pub fn view(s: &State, p: &Palette) -> El {
+pub fn view(s: &State, p: &Palette, cx: &mut Cx<State>) -> El {
     let t = s.t();
+    let insets = cx.chrome_insets();
+    let inside = s.window_controls_inside && insets.height > 0.0;
+    let maximized = cx.is_maximized();
+    let leading = if inside { 0.0 } else { insets.leading };
+    let trailing = if inside { 0.0 } else { insets.trailing };
+    let mut titlebar = row()
+        .key("welcome-titlebar")
+        .w_full()
+        .h(44.0)
+        .pl(12.0 + leading)
+        .pr(12.0 + trailing)
+        .center_y()
+        .fill(p.bg)
+        .window_drag()
+        .micro_chrome()
+        .child(text("Kyanote").font(type_::TITLE).color(p.accent))
+        .child(spacer());
+    if inside {
+        titlebar = titlebar.child(super::window_controls(maximized, p, t));
+    }
     let mut recents = col().key("recents").w_full().gap(2.0);
     for path in &s.recent {
         let full = PathBuf::from(path);
@@ -95,67 +116,72 @@ pub fn view(s: &State, p: &Palette) -> El {
         .w_full()
         .h_full()
         .fill(p.bg)
-        .center()
-        .padding(32.0)
-        .gap(18.0)
+        .child(titlebar)
         .child(
             col()
-                .key("welcome-card")
-                .w(460.0)
-                .max_w(460.0)
-                .gap(14.0)
-                .padding(28.0)
-                .radius(16.0)
-                .fill(p.card)
-                .border(1.0, p.border)
-                .shadow(18.0, 40.0, rune::Color::BLACK.alpha(0.18))
+                .grow(1.0)
+                .center()
+                .padding(32.0)
+                .gap(18.0)
                 .child(
-                    row()
-                        .w_full()
-                        .gap(14.0)
-                        .center_y()
-                        .child(logo(s, p))
-                        .child(
-                            col()
-                                .gap(0.0)
-                                .child(
-                                    text("Kyanote")
-                                        .font(TextStyle::new(26.0, 650.0))
-                                        .color(p.text),
-                                )
-                                .child(text(t.tagline).font(type_::BODY).color(p.muted)),
-                        )
-                        .child(spacer()),
-                )
-                .child(text(t.welcome_body).font(type_::BODY).color(p.muted).wrap())
-                .child(open)
-                .child(if s.recent.is_empty() {
-                    text(t.no_recents)
-                        .key("no-recents")
-                        .font(type_::SECTION)
-                        .color(p.faint)
-                        .wrap()
-                } else {
                     col()
-                        .key("recent-wrap")
-                        .w_full()
-                        .gap(4.0)
-                        .child(text(t.recent).font(type_::SECTION).color(p.faint))
-                        .child(recents)
-                })
-                .child(if status.is_empty() {
-                    text("").font(type_::SECTION)
-                } else {
-                    text(status)
-                        .key("welcome-status")
+                        .key("welcome-card")
+                        .w(460.0)
+                        .max_w(460.0)
+                        .gap(14.0)
+                        .padding(28.0)
+                        .radius(16.0)
+                        .fill(p.card)
+                        .border(1.0, p.border)
+                        .shadow(18.0, 40.0, rune::Color::BLACK.alpha(0.18))
+                        .child(
+                            row()
+                                .w_full()
+                                .gap(14.0)
+                                .center_y()
+                                .child(logo(s, p))
+                                .child(
+                                    col()
+                                        .gap(0.0)
+                                        .child(
+                                            text("Kyanote")
+                                                .font(TextStyle::new(26.0, 650.0))
+                                                .color(p.text),
+                                        )
+                                        .child(text(t.tagline).font(type_::BODY).color(p.muted)),
+                                )
+                                .child(spacer()),
+                        )
+                        .child(text(t.welcome_body).font(type_::BODY).color(p.muted).wrap())
+                        .child(open)
+                        .child(if s.recent.is_empty() {
+                            text(t.no_recents)
+                                .key("no-recents")
+                                .font(type_::SECTION)
+                                .color(p.faint)
+                                .wrap()
+                        } else {
+                            col()
+                                .key("recent-wrap")
+                                .w_full()
+                                .gap(4.0)
+                                .child(text(t.recent).font(type_::SECTION).color(p.faint))
+                                .child(recents)
+                        })
+                        .child(if status.is_empty() {
+                            text("").font(type_::SECTION)
+                        } else {
+                            text(status)
+                                .key("welcome-status")
+                                .font(type_::SECTION)
+                                .color(p.accent)
+                        }),
+                )
+                .child(
+                    text(t.shortcuts)
+                        .key("welcome-keys")
                         .font(type_::SECTION)
-                        .color(p.accent)
-                }),
-        )
-        .child(
-            text(t.shortcuts)
-                .key("welcome-keys")
-                .font(type_::SECTION)
-                .color(p.faint),
+                        .color(p.faint),
+                ),
         )
 }

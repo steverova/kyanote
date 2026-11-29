@@ -1,6 +1,6 @@
 //! View root for Kyanote.
 
-use rune::{Cx, El, col};
+use rune::{Color, Cx, El, Titlebar, col};
 
 use crate::state::State;
 use crate::theme::palette;
@@ -14,11 +14,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let dark = s.dark(system_dark);
     let p = palette(dark, s.accent);
+    cx.set_titlebar(Titlebar::new(44.0).controls(!s.window_controls_inside));
+    cx.caption_color(if dark { Color::WHITE } else { Color::BLACK });
 
     let screen = if s.root.is_some() {
-        ui::workspace(s, &p, dark)
+        ui::workspace(s, &p, dark, cx)
     } else {
-        ui::welcome::view(s, &p)
+        ui::welcome::view(s, &p, cx)
     };
 
     let mut root = col().key("app").w_full().h_full().fill(p.bg).child(screen);
@@ -29,8 +31,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.settings_open {
         root = root.child(ui::settings::overlay(s, &p, dark));
     }
+    if s.quick_capture.is_some() {
+        root = root.child(ui::quick_capture::overlay(s, &p));
+    }
     if s.mode == crate::state::Mode::Source && s.link_popup.is_some() {
         root = root.child(ui::link_popup::overlay(s, &p));
+    }
+    if s.vault_menu {
+        root = root.child(ui::vault_menu::overlay(s, &p));
     }
     if s.vault_switcher {
         root = root.child(ui::vault_switcher::overlay(s, &p));

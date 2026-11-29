@@ -1,14 +1,12 @@
 //! The vault tree: folders, notes and the buttons above them.
 
-use std::path::PathBuf;
-
 use rune::tok::type_;
 use rune::{El, ScrollSpec, Tx, col, el, icon, row, text};
 
-use super::{icon_button, icon_label_button, open_folder};
+use super::{icon_button, icon_label_button, icon_toggle, open_folder};
 use crate::icons;
 use crate::motion::MicroMotion;
-use crate::state::{MenuTarget, State};
+use crate::state::{MenuTarget, SidebarView, State};
 use crate::theme::{Palette, accent};
 
 pub fn view(s: &State, p: &Palette, dark: bool) -> El {
@@ -249,6 +247,11 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
     if let Some(empty) = empty {
         tree = tree.child(empty);
     }
+    let content = match s.sidebar_view {
+        SidebarView::Files => tree,
+        SidebarView::Bookmarks => notes_view(s, p, t, true),
+        SidebarView::Recent => notes_view(s, p, t, false),
+    };
 
     col()
         .key("sidebar")
@@ -256,10 +259,11 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         .h_full()
         .fill(p.sidebar)
         .border_sides([0.0, 1.0, 0.0, 0.0], p.border)
+        .child(views_bar(s, p, t))
         .child(header)
         .child(el().px(10.0).pb(4.0).child(search))
         .child(el().px(10.0).pb(6.0).child(search_all))
-        .child(tree)
+        .child(content)
         .child(vaults_section(s, p, t))
         .child(
             row()
@@ -298,107 +302,186 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         )
 }
 
-fn vaults_section(s: &State, p: &Palette, t: &crate::i18n::Strings) -> El {
-    let current = s.root.as_ref().map(|root| root.display().to_string());
-    let mut list = col().key("sidebar-vault-list").w_full().gap(1.0);
-    for path in s.recent.iter().take(5) {
-        let full = PathBuf::from(path);
-        let name = full
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| path.clone());
-        let is_current = current.as_deref() == Some(path.as_str());
-        let target = full.clone();
-        let remove = path.clone();
+fn views_bar(s: &State, p: &Palette, t: &crate::i18n::Strings) -> El {
+    row()
+        .key("sidebar-views")
+        .w_full()
+        .h(40.0)
+        .px(6.0)
+        .gap(3.0)
+        .center_y()
+        .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
+        .micro_chrome()
+        .child(icon_toggle(
+            "view-files",
+            &icons::FOLDER,
+            t.folders_view,
+            s.sidebar_view == SidebarView::Files,
+            p,
+            |s: &mut State, _| s.set_sidebar_view(SidebarView::Files),
+        ))
+        .child(icon_toggle(
+            "view-search",
+            &icons::SEARCH,
+            t.search,
+            false,
+            p,
+            |s: &mut State, _| s.open_search(),
+        ))
+        .child(icon_toggle(
+            "view-bookmarks",
+            &icons::PIN,
+            t.bookmarks_view,
+            s.sidebar_view == SidebarView::Bookmarks,
+            p,
+            |s: &mut State, _| s.set_sidebar_view(SidebarView::Bookmarks),
+        ))
+        .child(icon_toggle(
+            "view-recent",
+            &icons::CLOCK,
+            t.recent_view,
+            s.sidebar_view == SidebarView::Recent,
+            p,
+            |s: &mut State, _| s.set_sidebar_view(SidebarView::Recent),
+        ))
+}
+
+fn notes_view(s: &State, p: &Palette, t: &crate::i18n::Strings, bookmarks: bool) -> El {
+    let key = if bookmarks {
+        "bookmarks"
+    } else {
+        "recent-notes"
+    };
+    let empty = if bookmarks {
+        t.bookmarks_empty
+    } else {
+        t.recent_empty
+    };
+    let mut list = col()
+        .key(key)
+        .w_full()
+        .gap(1.0)
+        .px(6.0)
+        .py(6.0)
+        .micro_controls()
+        .instant_changes();
+    let items: Vec<&crate::vault::NoteMeta> = if bookmarks {
+        s.notes
+            .iter()
+            .filter(|note| s.is_pinned(&note.path))
+            .collect()
+    } else {
+        s.recent_notes
+            .iter()
+            .filter_map(|path| s.notes.iter().find(|note| &note.path == path))
+            .collect()
+    };
+    if items.is_empty() {
         list = list.child(
             row()
-                .key(format!("sidebar-vault-{path}"))
+                .key(format!("{key}-empty"))
                 .w_full()
-                .h(24.0)
-                .px(5.0)
-                .gap(6.0)
-                .center_y()
-                .radius(4.0)
-                .fill(if is_current {
-                    p.accent_soft
-                } else {
-                    rune::Color::BLACK.alpha(0.0)
-                })
-                .hover(p.hover)
+                .gap(8.0)
+                .padding(10.0)
+                .child(icon(&icons::INFO, 14.0).color(p.faint))
                 .child(
-                    row()
-                        .key("sidebar-vault-open")
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(6.0)
-                        .center_y()
-                        .on_press(move |s: &mut State| s.open_vault(target.clone()))
-                        .child(icon(&icons::FOLDER, 12.0).color(if is_current {
-                            p.accent
-                        } else {
-                            p.faint
-                        }))
-                        .child(
-                            text(name)
-                                .font(type_::SECTION)
-                                .color(if is_current { p.text } else { p.muted })
-                                .truncate()
-                                .grow(1.0),
-                        )
-                        .children(is_current.then(|| icon(&icons::CHECK, 11.0).color(p.accent))),
-                )
-                .child(
-                    text("×")
-                        .key("sidebar-vault-remove")
+                    text(empty)
                         .font(type_::SECTION)
                         .color(p.faint)
-                        .on_press(move |s: &mut State| s.remove_vault(&remove)),
+                        .wrap()
+                        .grow(1.0),
                 ),
         );
     }
-    if s.recent.is_empty() {
-        list = list.child(
-            text(t.vaults_empty)
-                .key("sidebar-vaults-empty")
-                .font(type_::SECTION)
-                .color(p.faint)
-                .wrap(),
-        );
+    for note in items {
+        let selected = s.current.as_deref() == Some(note.path.as_str());
+        let path = note.path.clone();
+        let menu = path.clone();
+        let parent = note.path.rsplit_once('/').map(|(dir, _)| dir.to_string());
+        let mut row = row()
+            .key(format!("{key}-{}", note.path))
+            .w_full()
+            .h(32.0)
+            .px(6.0)
+            .gap(7.0)
+            .center_y()
+            .radius(5.0)
+            .fill(if selected {
+                p.accent_soft
+            } else {
+                rune::Color::BLACK.alpha(0.0)
+            })
+            .hover(p.hover)
+            .on_press_tx(move |s: &mut State, tx: &mut Tx| s.open_note(&path, tx))
+            .on_secondary_press(move |s: &mut State, press, _| {
+                s.open_menu(press.x, press.y, MenuTarget::Note(menu.clone()));
+            })
+            .micro_press()
+            .child(
+                icon(
+                    if bookmarks {
+                        &icons::PIN
+                    } else {
+                        &icons::CLOCK
+                    },
+                    12.0,
+                )
+                .color(if selected { p.accent } else { p.faint }),
+            )
+            .child(
+                col().gap(0.0).grow(1.0).min_w(0.0).child(
+                    text(note.title.clone())
+                        .font(type_::LABEL)
+                        .color(if selected { p.text } else { p.muted })
+                        .truncate(),
+                ),
+            );
+        if let Some(parent) = parent {
+            row = row.child(text(parent).font(type_::SECTION).color(p.faint).truncate());
+        }
+        list = list.child(row);
     }
+    col()
+        .key(format!("{key}-pane"))
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(list)
+}
 
+fn vaults_section(s: &State, p: &Palette, t: &crate::i18n::Strings) -> El {
     col()
         .key("sidebar-vaults")
         .w_full()
-        .gap(3.0)
         .px(8.0)
         .py(6.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], p.border)
         .child(
             row()
-                .key("sidebar-vaults-head")
+                .key("vault-switch")
+                .role("button")
+                .label(t.switch_vault)
+                .help(t.switch_vault)
                 .w_full()
-                .h(20.0)
+                .h(30.0)
+                .px(8.0)
+                .gap(8.0)
                 .center_y()
-                .gap(6.0)
-                .child(icon(&icons::VAULTS, 11.0).color(p.faint))
-                .child(text(t.vaults).font(type_::SECTION).color(p.faint).grow(1.0))
+                .radius(7.0)
+                .hover(p.hover)
+                .on_press(|s: &mut State| s.open_vault_menu())
+                .micro_press()
+                .child(icon(&icons::VAULTS, 13.0).color(p.accent))
                 .child(
-                    text("+")
-                        .key("sidebar-vault-add")
+                    text(s.vault_name())
                         .font(type_::LABEL)
-                        .color(p.faint)
-                        .help(t.open_another)
-                        .on_press_tx(|s: &mut State, tx: &mut Tx| {
-                            open_folder(tx, s.t().open_vault_title)
-                        }),
-                ),
-        )
-        .child(
-            list.scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .w_full()
-            .max_h(110.0)
-            .min_h(0.0),
+                        .color(p.text)
+                        .truncate()
+                        .grow(1.0),
+                )
+                .child(icon(&icons::CHEVRON_DOWN, 12.0).color(p.faint)),
         )
 }

@@ -17,9 +17,13 @@ mod vault;
 mod view;
 mod wikilink;
 
-use rune::{App, AppSpec, Tx};
+use std::sync::OnceLock;
+
+use rune::{App, AppHandle, AppSpec, Tx};
 
 use single_instance::Forwarded;
+
+static APP_HANDLE: OnceLock<AppHandle<state::State>> = OnceLock::new();
 
 fn main() {
     rune::set_app_id("dev.kyanote.app");
@@ -36,7 +40,15 @@ fn main() {
         on_key: Some(state::on_key),
         ..AppSpec::new("Kyanote", (1180.0, 760.0), state::init, view::view)
     };
-    let app = App::new(spec);
+    let app = App::new(spec)
+        .titlebar(rune::Titlebar::new(44.0))
+        .global_shortcut_named(
+            "ctrl+alt+n",
+            "quick-capture",
+            "Captura rápida de Kyanote",
+            quick_capture_shortcut,
+        );
+    let _ = APP_HANDLE.set(app.handle());
     if single_instance::enabled() {
         let forwarded = match state::cli_target() {
             Some((vault, note)) => Forwarded::Open {
@@ -50,6 +62,17 @@ fn main() {
         }
     }
     app.run();
+}
+
+fn quick_capture_shortcut(state: &mut state::State, tx: &mut Tx) {
+    state.open_quick_capture();
+    if let Some(handle) = APP_HANDLE.get() {
+        if let Some(token) = tx.activation_token() {
+            handle.activate(token);
+        } else {
+            handle.open();
+        }
+    }
 }
 
 fn apply_forward(state: &mut state::State, tx: &mut Tx, forwarded: Forwarded) {
