@@ -123,6 +123,16 @@ impl E2e {
         rt.frame(0.0);
     }
 
+    fn drag(&mut self, from: (f32, f32), to: (f32, f32)) {
+        let rt = self.rt();
+        rt.pointer_move(from.0, from.1);
+        rt.pointer_down(from.0, from.1);
+        rt.pointer_move((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
+        rt.pointer_move(to.0, to.1);
+        rt.pointer_up(to.0, to.1);
+        rt.frame(0.0);
+    }
+
     fn right_click(&mut self, key: &str) {
         let (x, y) = self
             .rt()
@@ -582,10 +592,29 @@ fn e2e_experimental_board_toggles_and_adds_cards() {
     assert!(app.state().board_open);
     assert!(app.rt().find("board").is_some(), "the board view renders");
     let cards = app.state().board_cards.len();
-    app.click("board-add");
-    assert_eq!(app.state().board_cards.len(), cards + 1);
+    let (cx, cy) = app.rt().find("board-canvas").expect("board viewport");
+    app.click("board-tool-card");
+    app.drag((cx - 120.0, cy - 160.0), (cx - 20.0, cy - 70.0));
+    app.click("board-tool-rect");
+    app.drag((cx - 120.0, cy - 50.0), (cx - 10.0, cy + 30.0));
+    app.click("board-tool-ellipse");
+    app.drag((cx - 120.0, cy + 70.0), (cx - 10.0, cy + 150.0));
+    app.click("board-tool-diamond");
+    app.drag((cx - 120.0, cy + 190.0), (cx - 10.0, cy + 280.0));
+    assert_eq!(app.state().board_cards.len(), cards + 4);
+    app.click("board-color-2");
+    assert_eq!(app.state().board_cards.last().unwrap().color, 2);
+    app.click("board-delete");
+    assert_eq!(app.state().board_cards.len(), cards + 3);
+    app.click("board-undo");
+    assert_eq!(app.state().board_cards.len(), cards + 4);
     app.click("board-close");
     assert!(!app.state().board_open);
+    app.click("open-board");
+    assert!(
+        app.wait(|s| s.board_cards.len() == cards + 4),
+        "the board reloads from Boards/board.json"
+    );
 }
 
 #[test]

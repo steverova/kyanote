@@ -115,7 +115,7 @@ pub fn workspace(s: &State, p: &Palette, dark: bool, cx: &mut Cx<State>) -> El {
                 t.board,
                 s.board_open,
                 p,
-                |s: &mut State, _| s.board_open = !s.board_open,
+                |s: &mut State, _| s.toggle_board_open(),
             )
         }))
         .child(icon_label_button(

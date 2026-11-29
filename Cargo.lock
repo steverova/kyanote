@@ -2065,6 +2065,7 @@ dependencies = [
  "pulldown-cmark",
  "rune",
  "rune-kit",
+ "serde",
  "serde_json",
  "sys-locale",
  "ureq",

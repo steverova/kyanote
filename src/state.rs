@@ -167,10 +167,47 @@ pub enum DragTarget {
     Panel,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum BoardKind {
+    Card,
+    Rect,
+    Ellipse,
+    Diamond,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BoardTool {
+    Select,
+    Hand,
+    Card,
+    Rect,
+    Ellipse,
+    Diamond,
+    Eraser,
+}
+
+fn default_stroke() -> f32 {
+    2.0
+}
+
+fn default_opacity() -> f32 {
+    1.0
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct BoardCard {
     pub x: f32,
     pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub kind: BoardKind,
+    pub color: usize,
+    #[serde(default)]
+    pub fill: Option<usize>,
+    #[serde(default = "default_stroke")]
+    pub stroke: f32,
+    #[serde(default = "default_opacity")]
+    pub opacity: f32,
     pub label: String,
 }
 
@@ -257,6 +294,17 @@ pub struct State {
     pub board_open: bool,
     pub board_cards: Vec<BoardCard>,
     pub board_drag: Option<(usize, f32, f32)>,
+    pub board_selected: Option<usize>,
+    pub board_tool: BoardTool,
+    pub board_color: usize,
+    pub board_fill: Option<usize>,
+    pub board_pan: [f32; 2],
+    pub board_pan_start: Option<[f32; 2]>,
+    pub board_zoom: f32,
+    pub board_draft: Option<BoardCard>,
+    pub board_resize: Option<(usize, u8, f32, f32, f32, f32)>,
+    pub board_history: Vec<Vec<BoardCard>>,
+    pub board_future: Vec<Vec<BoardCard>>,
     pub frontmatter_range: Option<(usize, usize)>,
     pub history_back: Vec<String>,
     pub history_forward: Vec<String>,
@@ -407,15 +455,40 @@ pub fn init() -> State {
             BoardCard {
                 x: 56.0,
                 y: 56.0,
+                w: 190.0,
+                h: 108.0,
+                kind: BoardKind::Card,
+                color: 0,
+                fill: Some(0),
+                stroke: 2.0,
+                opacity: 1.0,
                 label: "Idea".into(),
             },
             BoardCard {
                 x: 280.0,
                 y: 56.0,
+                w: 190.0,
+                h: 108.0,
+                kind: BoardKind::Card,
+                color: 0,
+                fill: Some(0),
+                stroke: 2.0,
+                opacity: 1.0,
                 label: "Tarea".into(),
             },
         ],
         board_drag: None,
+        board_selected: None,
+        board_tool: BoardTool::Select,
+        board_color: 0,
+        board_fill: Some(0),
+        board_pan: [0.0, 0.0],
+        board_pan_start: None,
+        board_zoom: 1.0,
+        board_draft: None,
+        board_resize: None,
+        board_history: Vec::new(),
+        board_future: Vec::new(),
         history_back: Vec::new(),
         history_forward: Vec::new(),
         navigating: false,
@@ -517,6 +590,28 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         return false;
+    }
+    if s.board_open {
+        if ev.key == Key::Escape {
+            s.close_board();
+            return true;
+        }
+        if ev.key == Key::Delete || ev.key == Key::Backspace {
+            s.delete_board_selected();
+            return true;
+        }
+        if ev.is_command('z') {
+            if ev.mods.shift {
+                s.board_redo();
+            } else {
+                s.board_undo();
+            }
+            return true;
+        }
+        if ev.is_command('y') {
+            s.board_redo();
+            return true;
+        }
     }
     if ev.is_command('t') {
         s.new_note();
@@ -802,20 +897,203 @@ impl State {
     pub fn toggle_board(&mut self) {
         self.board_enabled = !self.board_enabled;
         if !self.board_enabled {
-            self.board_open = false;
+            self.close_board();
         }
         let _ = self.prefs.set("board_enabled", &self.board_enabled);
     }
 
-    pub fn add_board_card(&mut self) {
-        let n = self.board_cards.len();
-        let x = 56.0 + (n as f32 * 28.0) % 320.0;
-        let y = 120.0 + (n as f32 * 24.0) % 240.0;
-        self.board_cards.push(BoardCard {
-            x,
-            y,
-            label: format!("{} {}", self.t().board_card, n + 1),
-        });
+    fn board_path(&self) -> Option<PathBuf> {
+        self.root
+            .as_ref()
+            .map(|root| root.join("Boards").join("board.json"))
+    }
+
+    pub fn open_board(&mut self) {
+        self.board_open = true;
+        self.board_selected = None;
+        if let Some(path) = self.board_path() {
+            self.io.send(Command::ReadBoard { path });
+        }
+    }
+
+    pub fn close_board(&mut self) {
+        if self.board_open {
+            self.board_save();
+        }
+        self.board_open = false;
+        self.board_selected = None;
+    }
+
+    pub fn toggle_board_open(&mut self) {
+        if self.board_open {
+            self.close_board();
+        } else {
+            self.open_board();
+        }
+    }
+
+    pub fn board_save(&mut self) {
+        if self.demo {
+            return;
+        }
+        let Some(path) = self.board_path() else {
+            return;
+        };
+        if let Ok(text) = serde_json::to_string(&self.board_cards) {
+            self.io.send(Command::SaveBoard { path, text });
+        }
+    }
+
+    pub(crate) fn board_snapshot(&mut self) {
+        self.board_history.push(self.board_cards.clone());
+        if self.board_history.len() > 60 {
+            self.board_history.remove(0);
+        }
+        self.board_future.clear();
+    }
+
+    pub fn set_board_tool(&mut self, tool: BoardTool) {
+        self.board_tool = tool;
+        self.board_draft = None;
+        if tool != BoardTool::Select {
+            self.board_selected = None;
+        }
+    }
+
+    pub fn board_commit_draft(&mut self) {
+        let Some(mut draft) = self.board_draft.take() else {
+            return;
+        };
+        if draft.w.abs() < 8.0 || draft.h.abs() < 8.0 {
+            draft.w = 160.0;
+            draft.h = 100.0;
+            draft.x -= 80.0;
+            draft.y -= 50.0;
+        }
+        if draft.w < 0.0 {
+            draft.x += draft.w;
+            draft.w = -draft.w;
+        }
+        if draft.h < 0.0 {
+            draft.y += draft.h;
+            draft.h = -draft.h;
+        }
+        draft.fill = self.board_fill;
+        self.board_snapshot();
+        self.board_cards.push(draft);
+        self.board_selected = Some(self.board_cards.len() - 1);
+        self.board_save();
+    }
+
+    pub fn delete_board_selected(&mut self) {
+        let Some(index) = self.board_selected.take() else {
+            return;
+        };
+        if index < self.board_cards.len() {
+            self.board_snapshot();
+            self.board_cards.remove(index);
+            self.board_save();
+        }
+    }
+
+    pub fn set_board_stroke(&mut self, index: usize) {
+        self.board_color = index;
+        if let Some(selected) = self.board_selected {
+            self.board_snapshot();
+            if let Some(card) = self.board_cards.get_mut(selected) {
+                card.color = index;
+            }
+            self.board_save();
+        }
+    }
+
+    pub fn set_board_fill(&mut self, fill: Option<usize>) {
+        self.board_fill = fill;
+        if let Some(selected) = self.board_selected {
+            self.board_snapshot();
+            if let Some(card) = self.board_cards.get_mut(selected) {
+                card.fill = fill;
+            }
+            self.board_save();
+        }
+    }
+
+    pub fn set_board_stroke_width(&mut self, width: f32) {
+        if let Some(selected) = self.board_selected {
+            self.board_snapshot();
+            if let Some(card) = self.board_cards.get_mut(selected) {
+                card.stroke = width;
+            }
+            self.board_save();
+        }
+    }
+
+    pub fn set_board_opacity(&mut self, opacity: f32) {
+        if let Some(selected) = self.board_selected {
+            self.board_snapshot();
+            if let Some(card) = self.board_cards.get_mut(selected) {
+                card.opacity = opacity;
+            }
+            self.board_save();
+        }
+    }
+
+    pub fn duplicate_board_selected(&mut self) {
+        let Some(selected) = self.board_selected else {
+            return;
+        };
+        if let Some(card) = self.board_cards.get(selected).cloned() {
+            self.board_snapshot();
+            let mut copy = card;
+            copy.x += 24.0;
+            copy.y += 24.0;
+            self.board_cards.push(copy);
+            self.board_selected = Some(self.board_cards.len() - 1);
+            self.board_save();
+        }
+    }
+
+    pub fn board_layer(&mut self, up: bool) {
+        let Some(selected) = self.board_selected else {
+            return;
+        };
+        let target = if up {
+            if selected + 1 >= self.board_cards.len() {
+                return;
+            }
+            selected + 1
+        } else {
+            if selected == 0 {
+                return;
+            }
+            selected - 1
+        };
+        self.board_snapshot();
+        self.board_cards.swap(selected, target);
+        self.board_selected = Some(target);
+        self.board_save();
+    }
+
+    pub fn board_zoom_by(&mut self, factor: f32) {
+        self.board_zoom = (self.board_zoom * factor).clamp(0.25, 3.0);
+    }
+
+    pub fn board_undo(&mut self) {
+        if let Some(previous) = self.board_history.pop() {
+            self.board_future
+                .push(std::mem::replace(&mut self.board_cards, previous));
+            self.board_selected = None;
+            self.board_save();
+        }
+    }
+
+    pub fn board_redo(&mut self) {
+        if let Some(next) = self.board_future.pop() {
+            self.board_history
+                .push(std::mem::replace(&mut self.board_cards, next));
+            self.board_selected = None;
+            self.board_save();
+        }
     }
 
     pub fn set_sidebar_view(&mut self, view: SidebarView) {
@@ -885,7 +1163,9 @@ impl State {
     }
 
     pub fn open_note(&mut self, path: &str, tx: &mut Tx) {
-        self.board_open = false;
+        if self.board_open {
+            self.close_board();
+        }
         self.record_history(path);
         self.push_recent_note(path);
         if let Some(index) = self.tabs.iter().position(|tab| tab == path) {
@@ -907,7 +1187,9 @@ impl State {
     }
 
     pub fn open_note_in_new_tab(&mut self, path: &str, tx: &mut Tx) {
-        self.board_open = false;
+        if self.board_open {
+            self.close_board();
+        }
         self.record_history(path);
         self.push_recent_note(path);
         if let Some(index) = self.tabs.iter().position(|tab| tab == path) {
@@ -2422,6 +2704,17 @@ hr{{border-color:#ccc}}\
                 self.status = Status::Exported;
                 self.error = None;
                 let _ = path;
+            }
+            Event::BoardSaved => {}
+            Event::BoardLoaded { text } => {
+                if let Some(text) = text
+                    && let Ok(cards) = serde_json::from_str::<Vec<BoardCard>>(&text)
+                {
+                    self.board_cards = cards;
+                    self.board_selected = None;
+                    self.board_history.clear();
+                    self.board_future.clear();
+                }
             }
             Event::SplitLoaded { path, text } => {
                 if let Some(split) = &mut self.split

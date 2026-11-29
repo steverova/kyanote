@@ -115,6 +115,13 @@ pub enum Command {
     ReadSplit {
         path: String,
     },
+    SaveBoard {
+        path: PathBuf,
+        text: String,
+    },
+    ReadBoard {
+        path: PathBuf,
+    },
     ReplaceAll {
         query: String,
         replacement: String,
@@ -166,6 +173,10 @@ pub enum Event {
     SplitLoaded {
         path: String,
         text: String,
+    },
+    BoardSaved,
+    BoardLoaded {
+        text: Option<String>,
     },
     Replaced {
         count: usize,
@@ -437,6 +448,37 @@ fn handle(
         Command::ReadSplit { path } => match read_note(root.as_deref(), &path) {
             Ok(text) => emit(events, wake, Event::SplitLoaded { path, text }),
             Err(err) => emit(events, wake, Event::Error(err)),
+        },
+        Command::SaveBoard { path, text } => {
+            if let Some(parent) = path.parent()
+                && let Err(err) = fs::create_dir_all(parent)
+            {
+                emit(
+                    events,
+                    wake,
+                    Event::Error(format!("No se pudo crear {}: {err}", parent.display())),
+                );
+            } else {
+                match fs::write(&path, text) {
+                    Ok(()) => emit(events, wake, Event::BoardSaved),
+                    Err(err) => emit(
+                        events,
+                        wake,
+                        Event::Error(format!("No se pudo guardar el board: {err}")),
+                    ),
+                }
+            }
+        }
+        Command::ReadBoard { path } => match fs::read_to_string(&path) {
+            Ok(text) => emit(events, wake, Event::BoardLoaded { text: Some(text) }),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                emit(events, wake, Event::BoardLoaded { text: None })
+            }
+            Err(err) => emit(
+                events,
+                wake,
+                Event::Error(format!("No se pudo leer el board: {err}")),
+            ),
         },
         Command::ReplaceAll { query, replacement } => {
             match replace_all(root.as_deref(), &query, &replacement) {
