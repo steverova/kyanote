@@ -163,6 +163,41 @@ pub fn overlay(s: &State, p: &Palette, dark: bool) -> El {
                 .wrap()
                 .pl(24.0),
         )
+        .child(el().w_full().h(1.0).fill(p.border))
+        .child(
+            row()
+                .key("settings-about")
+                .w_full()
+                .center_y()
+                .gap(7.0)
+                .child(icon(&icons::INFO, 12.0).color(p.faint))
+                .child(
+                    text(format!("Kyanote {}", env!("CARGO_PKG_VERSION")))
+                        .font(type_::SECTION)
+                        .color(p.faint),
+                )
+                .child(text("·").font(type_::SECTION).color(p.faint))
+                .child(text("Rust + Rune").font(type_::SECTION).color(p.faint))
+                .child(el().grow(1.0))
+                .child(
+                    row()
+                        .key("about-github")
+                        .role("button")
+                        .label("GitHub")
+                        .h(22.0)
+                        .px(6.0)
+                        .gap(4.0)
+                        .center_y()
+                        .radius(5.0)
+                        .hover(p.hover)
+                        .on_press_tx(|_: &mut State, tx: &mut Tx| {
+                            let _ = tx.open_url("https://github.com/steverova/kyanote");
+                        })
+                        .micro_press()
+                        .child(icon(&icons::EXTERNAL, 11.0).color(p.faint))
+                        .child(text("GitHub").font(type_::SECTION).color(p.faint)),
+                ),
+        )
         .child(
             row()
                 .w_full()
