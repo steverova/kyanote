@@ -70,6 +70,17 @@ impl E2e {
         &mut self.rt.as_mut().expect("runtime").state
     }
 
+    fn card_key(&self, index: usize) -> String {
+        format!("board-card-{}", self.state().board_cards[index].id)
+    }
+
+    fn handle_key(&self, index: usize, corner: u8) -> String {
+        format!(
+            "board-handle-{}-{corner}",
+            self.state().board_cards[index].id
+        )
+    }
+
     fn dir(&self) -> &Path {
         &self.dir
     }
@@ -82,6 +93,10 @@ impl E2e {
         fs::create_dir_all(&dir).unwrap();
         self.out.push(dir.clone());
         dir
+    }
+
+    fn point_key(&self, index: usize, point: usize) -> String {
+        format!("board-point-{}-{point}", self.state().board_cards[index].id)
     }
 
     fn frame(&mut self) {
@@ -653,7 +668,8 @@ fn e2e_board_moves_resizes_draws_and_pans() {
     let _cards = app.state().board_cards.len();
 
     // Selecting a card and dragging moves it.
-    let (x0, y0) = app.rt().find("board-card-0").expect("first card");
+    let card0 = app.card_key(0);
+    let (x0, y0) = app.rt().find(&card0).expect("first card");
     let (start_x, start_y) = {
         let card = &app.state().board_cards[0];
         (card.x, card.y)
@@ -668,7 +684,8 @@ fn e2e_board_moves_resizes_draws_and_pans() {
 
     // The corner handle resizes it.
     let (w0, h0) = (card.w, card.h);
-    let (hx, hy) = app.rt().find("board-handle-3").expect("resize handle");
+    let handle = app.handle_key(0, 3);
+    let (hx, hy) = app.rt().find(&handle).expect("resize handle");
     app.drag((hx, hy), (hx + 44.0, hy + 30.0));
     let card = &app.state().board_cards[0];
     assert!(
@@ -695,7 +712,7 @@ fn e2e_board_moves_resizes_draws_and_pans() {
 
     // Double-clicking the text card edits it in place.
     let text_index = app.state().board_cards.len() - 1;
-    let card_key = format!("board-card-{text_index}");
+    let card_key = app.card_key(text_index);
     app.click(&card_key);
     app.click(&card_key);
     assert!(
@@ -742,6 +759,225 @@ fn e2e_board_moves_resizes_draws_and_pans() {
     app.key_up(Key::Text(" ".into()));
     assert!(!app.state().board_space);
     assert_ne!(app.state().board_pan, pan, "space + drag pans");
+}
+
+#[test]
+fn e2e_board_excalidraw_shortcuts_selection_and_points() {
+    let mut app = E2e::new("board-excalidraw", &[("Nota.md", "# Nota\n")]);
+    app.open_note("Nota.md");
+    app.click("sidebar-settings");
+    app.click("toggle-board");
+    app.click("settings-done");
+    app.click("open-board");
+    let (cx, cy) = app.rt().find("board-canvas").expect("board viewport");
+    let start = app.state().board_cards.len();
+
+    // Tool shortcuts draw, then return to selection unless the tool is locked.
+    app.type_text("r");
+    assert_eq!(app.state().board_tool, state::BoardTool::Rect);
+    app.drag((cx - 300.0, cy + 120.0), (cx - 200.0, cy + 200.0));
+    assert_eq!(app.state().board_tool, state::BoardTool::Select);
+    assert_eq!(app.state().board_cards.len(), start + 1);
+
+    app.type_text("q");
+    assert!(app.state().board_tool_lock);
+    app.type_text("r");
+    app.drag((cx - 170.0, cy + 120.0), (cx - 70.0, cy + 200.0));
+    assert_eq!(
+        app.state().board_tool,
+        state::BoardTool::Rect,
+        "the lock keeps the tool active"
+    );
+    app.type_text("q");
+    app.type_text("v");
+
+    // Select all and duplicate with Excalidraw's chords.
+    app.key(KeyEvent {
+        key: Key::Command('a'),
+        mods: Mods::default(),
+    });
+    assert_eq!(
+        app.state().board_selection_indices().len(),
+        app.state().board_cards.len()
+    );
+    let before = app.state().board_cards.len();
+    app.key(KeyEvent {
+        key: Key::Command('d'),
+        mods: Mods::default(),
+    });
+    assert_eq!(app.state().board_cards.len(), before * 2);
+    assert_eq!(app.state().board_selection_indices().len(), before);
+
+    // Copy and paste keeps the clipboard in the board.
+    app.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    let card0 = app.card_key(0);
+    let (x0, y0) = app.rt().find(&card0).expect("first card");
+    app.click_at(x0, y0);
+    app.key(KeyEvent {
+        key: Key::Command('c'),
+        mods: Mods::default(),
+    });
+    let before = app.state().board_cards.len();
+    app.key(KeyEvent {
+        key: Key::Command('v'),
+        mods: Mods::default(),
+    });
+    assert_eq!(app.state().board_cards.len(), before + 1);
+
+    // Dragging empty canvas makes a marquee selection.
+    app.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    let key0 = app.card_key(0);
+    let key1 = app.card_key(1);
+    let (ax, ay) = app.rt().find(&key0).expect("card 0");
+    let (bx, by) = app.rt().find(&key1).expect("card 1");
+    let (w0, h0) = {
+        let card = &app.state().board_cards[0];
+        (card.w, card.h)
+    };
+    let (w1, h1) = {
+        let card = &app.state().board_cards[1];
+        (card.w, card.h)
+    };
+    app.drag(
+        (ax - w0 / 2.0 - 20.0, ay - h0 / 2.0 - 20.0),
+        (bx + w1 / 2.0 + 20.0, by + h1 / 2.0 + 20.0),
+    );
+    assert!(
+        app.state().board_selection_indices().len() >= 2,
+        "the marquee selects the cards it covers"
+    );
+
+    // A line endpoint can be dragged independently of the box.
+    app.type_text("v");
+    app.type_text("l");
+    app.drag((cx - 300.0, cy - 180.0), (cx - 180.0, cy - 120.0));
+    let line_index = app.state().board_cards.len() - 1;
+    let before = app.state().board_cards[line_index].points.clone();
+    let point_key = app.point_key(line_index, 1);
+    let (px, py) = app.rt().find(&point_key).expect("line endpoint handle");
+    app.drag((px, py), (px + 55.0, py + 35.0));
+    let after = &app.state().board_cards[line_index];
+    assert_ne!(after.points, before, "dragging the endpoint edits the line");
+    assert_eq!(after.points.len(), 2);
+
+    // Lock prevents moving, and unlocks again.
+    app.key(KeyEvent {
+        key: Key::Command('l'),
+        mods: Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    });
+    assert!(app.state().board_cards[line_index].locked);
+    let line_key = app.card_key(line_index);
+    let (lx, ly) = app.rt().find(&line_key).expect("line");
+    let before = (
+        app.state().board_cards[line_index].x,
+        app.state().board_cards[line_index].y,
+    );
+    app.drag((lx, ly), (lx + 40.0, ly + 40.0));
+    let after = (
+        app.state().board_cards[line_index].x,
+        app.state().board_cards[line_index].y,
+    );
+    assert_eq!(before, after, "a locked card does not move");
+    app.key(KeyEvent {
+        key: Key::Command('l'),
+        mods: Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    });
+    assert!(!app.state().board_cards[line_index].locked);
+
+    // Grid and zoom fit are keyboard driven like Excalidraw's.
+    let grid = app.state().board_grid;
+    app.key(KeyEvent {
+        key: Key::Command('\''),
+        mods: Mods::default(),
+    });
+    assert_ne!(app.state().board_grid, grid);
+    app.key(KeyEvent {
+        key: Key::Text("!".into()),
+        mods: Mods {
+            shift: true,
+            ..Mods::default()
+        },
+    });
+    assert!(app.state().board_zoom > 0.0);
+}
+
+#[test]
+fn e2e_board_delete_keeps_stable_order() {
+    let mut app = E2e::new("board-delete", &[("Nota.md", "# Nota\n")]);
+    app.open_note("Nota.md");
+    app.click("sidebar-settings");
+    app.click("toggle-board");
+    app.click("settings-done");
+    app.click("open-board");
+    let (cx, cy) = app.rt().find("board-canvas").expect("board viewport");
+
+    for x in [-300.0, -160.0, -20.0] {
+        app.type_text("r");
+        app.drag((cx + x, cy + 140.0), (cx + x + 90.0, cy + 220.0));
+    }
+    let before: Vec<(u64, f32, f32)> = app
+        .state()
+        .board_cards
+        .iter()
+        .map(|card| (card.id, card.x, card.y))
+        .collect();
+    assert_eq!(before.len(), 5, "two demo cards and three new ones");
+    let mut ids: Vec<u64> = before.iter().map(|(id, _, _)| *id).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), before.len(), "every card has a unique id");
+
+    let middle = app.card_key(3);
+    let (mx, my) = app.rt().find(&middle).expect("middle card");
+    app.click_at(mx, my);
+    app.key(KeyEvent {
+        key: Key::Delete,
+        mods: Mods::default(),
+    });
+    assert_eq!(app.state().board_cards.len(), 4, "one card is removed");
+
+    let removed_id = before[3].0;
+    let after: Vec<(u64, f32, f32)> = app
+        .state()
+        .board_cards
+        .iter()
+        .map(|card| (card.id, card.x, card.y))
+        .collect();
+    assert!(
+        after.iter().all(|(id, _, _)| *id != removed_id),
+        "the deleted card's id is gone"
+    );
+    for (id, x, y) in &before {
+        if *id == removed_id {
+            continue;
+        }
+        let kept = after
+            .iter()
+            .find(|(kept_id, _, _)| kept_id == id)
+            .expect("remaining cards keep their identity");
+        assert_eq!((kept.1, kept.2), (*x, *y), "remaining cards do not move");
+    }
+    let mut remaining: Vec<u64> = after.iter().map(|(id, _, _)| *id).collect();
+    remaining.sort_unstable();
+    let mut expected: Vec<u64> = before
+        .iter()
+        .map(|(id, _, _)| *id)
+        .filter(|id| *id != removed_id)
+        .collect();
+    expected.sort_unstable();
+    assert_eq!(remaining, expected, "z-order keeps the surviving cards");
 }
 
 #[test]

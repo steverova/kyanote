@@ -2,8 +2,8 @@
 
 use rune::tok::type_;
 use rune::{
-    Color, Cursor, El, Icon, Key, KeyEvent, LineCap, Phase, Shape, TextStyle, Tx, canvas_with, col,
-    el, icon, row, text, text_input,
+    Align, Color, Cursor, El, Icon, Key, KeyEvent, LineCap, Phase, ScrollSpec, Shape, TextStyle,
+    Tx, canvas_with, col, el, icon, row, text, text_input,
 };
 
 use crate::icons;
@@ -47,8 +47,10 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         .offset(s.board_pan[0], s.board_pan[1])
         .scale(s.board_zoom)
         .origin(0.0, 0.0)
-        .on_drag(|s: &mut State, d: &mut rune::Drag, tx: &mut Tx| canvas_drag(s, d, tx))
-        .child(grid);
+        .on_drag(|s: &mut State, d: &mut rune::Drag, tx: &mut Tx| canvas_drag(s, d, tx));
+    if s.board_grid {
+        content = content.child(grid);
+    }
 
     for (index, card) in s.board_cards.iter().enumerate() {
         content = content.child(element(s, p, dark, index, card));
@@ -61,73 +63,133 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         let color = accent(s.board_color.min(ACCENT_COUNT - 1), dark);
         let arrow = s.board_tool == BoardTool::Arrow;
         content = content.child(
-            canvas_with(move |_, _| path_shape(&points, arrow, color, 2.0))
+            canvas_with(move |_, _| path_shape(&points, 0, u8::from(arrow), color, 2.0, 0))
                 .absolute(0.0, 0.0)
                 .size(WORLD, WORLD),
         );
     }
+    if let Some([x, y, w, h]) = s.board_marquee {
+        content = content.child(
+            el().key("board-marquee")
+                .absolute(x, y)
+                .size(w.max(1.0), h.max(1.0))
+                .fill(p.accent.alpha(0.10))
+                .border(1.0, p.accent),
+        );
+    }
 
+    let single = s.board_extra_selected.is_empty();
     if s.board_tool == BoardTool::Select
         && !s.board_space
+        && single
         && let Some(index) = s.board_selected
         && let Some(card) = s.board_cards.get(index)
+        && !card.locked
     {
-        for (corner, (hx, hy)) in [
-            (0u8, (card.x - 5.0, card.y - 5.0)),
-            (1, (card.x + card.w - 5.0, card.y - 5.0)),
-            (2, (card.x - 5.0, card.y + card.h - 5.0)),
-            (3, (card.x + card.w - 5.0, card.y + card.h - 5.0)),
-        ] {
-            content = content.child(
-                el().key(format!("board-handle-{corner}"))
-                    .absolute(hx, hy)
-                    .size(11.0, 11.0)
-                    .radius(2.0)
-                    .fill(p.text)
-                    .border(2.0, p.accent)
-                    .cursor(if corner == 0 || corner == 3 {
-                        Cursor::ResizeNwse
-                    } else {
-                        Cursor::ResizeNesw
-                    })
-                    .on_drag(move |s: &mut State, d: &mut rune::Drag, _| {
-                        if d.phase == Phase::Down {
-                            s.board_resize_moved = false;
-                            if let Some(card) = s.board_cards.get(index) {
-                                s.board_resize =
-                                    Some((index, corner, card.x, card.y, card.w, card.h));
+        if matches!(card.kind, BoardKind::Line | BoardKind::Arrow) && card.points.len() >= 2 {
+            for (which, point) in card.points.iter().take(2).enumerate() {
+                let hx = card.x + point[0] * card.w - 5.5;
+                let hy = card.y + point[1] * card.h - 5.5;
+                content = content.child(
+                    el().key(format!("board-point-{}-{which}", card.id))
+                        .absolute(hx, hy)
+                        .size(11.0, 11.0)
+                        .radius(11.0)
+                        .fill(p.accent)
+                        .border(2.0, p.text)
+                        .cursor(Cursor::Move)
+                        .on_drag(move |s: &mut State, d: &mut rune::Drag, _| {
+                            if d.phase == Phase::Down {
+                                s.board_snapshot();
+                                s.board_select_only(index);
+                                if let Some(card) = s.board_cards.get(index)
+                                    && let Some(point) = card.points.get(which)
+                                {
+                                    s.board_point_drag = Some((
+                                        index,
+                                        which,
+                                        [card.x + point[0] * card.w, card.y + point[1] * card.h],
+                                    ));
+                                }
                             }
-                        }
-                        if d.phase == Phase::Move && !s.board_resize_moved {
-                            s.board_snapshot();
-                            s.board_resize_moved = true;
-                        }
-                        if let Some((idx, c, ox, oy, ow, oh)) = s.board_resize
-                            && idx == index
-                            && let Some(card) = s.board_cards.get_mut(index)
-                        {
-                            let (nx, ny, nw, nh) = match c {
-                                0 => (ox + d.dx, oy + d.dy, ow - d.dx, oh - d.dy),
-                                1 => (ox, oy + d.dy, ow + d.dx, oh - d.dy),
-                                2 => (ox + d.dx, oy, ow - d.dx, oh + d.dy),
-                                _ => (ox, oy, ow + d.dx, oh + d.dy),
-                            };
-                            if nw > 24.0 {
-                                card.x = nx;
-                                card.w = nw;
+                            if d.phase == Phase::Move
+                                && let Some((idx, point, origin)) = s.board_point_drag
+                                && idx == index
+                            {
+                                let zoom = s.board_zoom;
+                                s.board_move_point(
+                                    index,
+                                    point,
+                                    origin[0] + d.dx / zoom,
+                                    origin[1] + d.dy / zoom,
+                                );
                             }
-                            if nh > 24.0 {
-                                card.y = ny;
-                                card.h = nh;
+                            if d.phase == Phase::Up {
+                                s.board_point_drag = None;
+                                s.board_save();
                             }
-                        }
-                        if d.phase == Phase::Up {
-                            s.board_resize = None;
-                            s.board_resize_moved = false;
-                            s.board_save();
-                        }
-                    }),
-            );
+                        }),
+                );
+            }
+        } else {
+            for (corner, (hx, hy)) in [
+                (0u8, (card.x - 5.0, card.y - 5.0)),
+                (1, (card.x + card.w - 5.0, card.y - 5.0)),
+                (2, (card.x - 5.0, card.y + card.h - 5.0)),
+                (3, (card.x + card.w - 5.0, card.y + card.h - 5.0)),
+            ] {
+                content = content.child(
+                    el().key(format!("board-handle-{}-{corner}", card.id))
+                        .absolute(hx, hy)
+                        .size(11.0, 11.0)
+                        .radius(2.0)
+                        .fill(p.text)
+                        .border(2.0, p.accent)
+                        .cursor(if corner == 0 || corner == 3 {
+                            Cursor::ResizeNwse
+                        } else {
+                            Cursor::ResizeNesw
+                        })
+                        .on_drag(move |s: &mut State, d: &mut rune::Drag, _| {
+                            if d.phase == Phase::Down {
+                                s.board_resize_moved = false;
+                                if let Some(card) = s.board_cards.get(index) {
+                                    s.board_resize =
+                                        Some((index, corner, card.x, card.y, card.w, card.h));
+                                }
+                            }
+                            if d.phase == Phase::Move && !s.board_resize_moved {
+                                s.board_snapshot();
+                                s.board_resize_moved = true;
+                            }
+                            if let Some((idx, c, ox, oy, ow, oh)) = s.board_resize
+                                && idx == index
+                                && let Some(card) = s.board_cards.get_mut(index)
+                            {
+                                let (dx, dy) = (d.dx / s.board_zoom, d.dy / s.board_zoom);
+                                let (nx, ny, nw, nh) = match c {
+                                    0 => (ox + dx, oy + dy, ow - dx, oh - dy),
+                                    1 => (ox, oy + dy, ow + dx, oh - dy),
+                                    2 => (ox + dx, oy, ow - dx, oh + dy),
+                                    _ => (ox, oy, ow + dx, oh + dy),
+                                };
+                                if nw > 24.0 {
+                                    card.x = nx;
+                                    card.w = nw;
+                                }
+                                if nh > 24.0 {
+                                    card.y = ny;
+                                    card.h = nh;
+                                }
+                            }
+                            if d.phase == Phase::Up {
+                                s.board_resize = None;
+                                s.board_resize_moved = false;
+                                s.board_save();
+                            }
+                        }),
+                );
+            }
         }
     }
 
@@ -152,7 +214,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         })
         .on_wheel(|s: &mut State, e: rune::WheelEvent, _| {
             if e.mods.cmd || e.mods.ctrl {
-                s.board_zoom_by(if e.dy > 0.0 { 0.9 } else { 1.1 });
+                s.board_zoom_at(if e.dy > 0.0 { 0.9 } else { 1.1 }, e.x, e.y);
             } else {
                 s.board_pan[0] -= e.dx;
                 s.board_pan[1] -= e.dy;
@@ -193,8 +255,22 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                 s.board_zoom_by(1.25)
             }))
             .child(zoom_button("board-zoom-reset", "1:1", p, |s| {
-                s.board_zoom = 1.0
-            })),
+                s.board_zoom_reset()
+            }))
+            .child(zoom_icon(
+                "board-zoom-fit",
+                &icons::FIT,
+                "Zoom to fit",
+                p,
+                |s| s.board_zoom_fit(false),
+            ))
+            .child(zoom_icon(
+                "board-grid-toggle",
+                &icons::GRID,
+                "Grid",
+                p,
+                |s| s.toggle_board_grid(),
+            )),
     );
 
     let title = row()
@@ -234,6 +310,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         .fill(p.sidebar)
         .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
         .micro_controls()
+        .child(tool_lock(s, p))
         .child(tool(
             s,
             "board-select",
@@ -364,15 +441,35 @@ fn canvas_drag(s: &mut State, d: &mut rune::Drag, tx: &mut Tx) {
         return;
     }
     match s.board_tool {
-        BoardTool::Select => {
-            if d.phase == Phase::Down {
+        BoardTool::Select => match d.phase {
+            Phase::Down => {
                 if s.board_text_edit.is_some() {
                     s.commit_board_text();
                 }
-                s.board_selected = None;
+                s.board_clear_selection();
+                s.board_marquee = Some([d.start_x, d.start_y, 0.0, 0.0]);
+            }
+            Phase::Move => {
+                if let Some(rect) = &mut s.board_marquee {
+                    rect[0] = d.start_x.min(d.x);
+                    rect[1] = d.start_y.min(d.y);
+                    rect[2] = (d.x - d.start_x).abs();
+                    rect[3] = (d.y - d.start_y).abs();
+                }
+            }
+            Phase::Up => {
+                if let Some(rect) = s.board_marquee.take()
+                    && (rect[2] > 4.0 || rect[3] > 4.0)
+                {
+                    s.board_select_rect(rect);
+                }
+            }
+        },
+        BoardTool::Eraser => {
+            if matches!(d.phase, Phase::Move | Phase::Up) {
+                s.erase_board_at(d.x, d.y);
             }
         }
-        BoardTool::Eraser => {}
         BoardTool::Text => {
             if d.phase == Phase::Down {
                 s.add_board_text(d.start_x, d.start_y);
@@ -438,6 +535,7 @@ fn canvas_drag(s: &mut State, d: &mut rune::Drag, tx: &mut Tx) {
                     String::new()
                 };
                 s.board_draft = Some(BoardCard {
+                    id: 0,
                     x: d.start_x,
                     y: d.start_y,
                     w: 0.0,
@@ -450,6 +548,12 @@ fn canvas_drag(s: &mut State, d: &mut rune::Drag, tx: &mut Tx) {
                     label,
                     points: Vec::new(),
                     text_size: 18.0,
+                    stroke_style: 0,
+                    round: true,
+                    align: 0,
+                    start_head: None,
+                    end_head: None,
+                    locked: false,
                 });
             }
             if d.phase == Phase::Move
@@ -468,13 +572,13 @@ fn canvas_drag(s: &mut State, d: &mut rune::Drag, tx: &mut Tx) {
 }
 
 fn element(s: &State, p: &Palette, dark: bool, index: usize, card: &BoardCard) -> El {
-    let selected = s.board_selected == Some(index);
+    let selected = s.board_is_selected(index);
     let editing = s
         .board_text_edit
         .as_ref()
         .is_some_and(|(edit_index, _)| *edit_index == index);
     let mut el = el()
-        .key(format!("board-card-{index}"))
+        .key(format!("board-card-{}", card.id))
         .absolute(card.x, card.y)
         .size(card.w, card.h)
         .opacity(card.opacity);
@@ -482,39 +586,43 @@ fn element(s: &State, p: &Palette, dark: bool, index: usize, card: &BoardCard) -
         el = el.border(2.0, p.text);
     }
     match s.board_tool {
-        BoardTool::Select if !s.board_space && !editing => {
+        BoardTool::Select if !s.board_space && !editing && !card.locked => {
             el = el
                 .cursor(Cursor::Move)
                 .on_press(move |s: &mut State| {
                     if s.board_text_edit.is_some() {
                         s.commit_board_text();
                     }
-                    s.board_selected = Some(index);
+                    s.board_focus(index);
                 })
                 .on_drag(move |s: &mut State, d: &mut rune::Drag, _| {
                     if d.phase == Phase::Down {
                         if s.board_text_edit.is_some() {
                             s.commit_board_text();
                         }
-                        s.board_selected = Some(index);
+                        s.board_focus(index);
                         s.board_drag_moved = false;
-                        if let Some(card) = s.board_cards.get(index) {
-                            s.board_drag = Some((index, card.x, card.y));
-                        }
+                        s.board_drag = s
+                            .board_selection_indices()
+                            .into_iter()
+                            .filter_map(|i| s.board_cards.get(i).map(|card| (i, card.x, card.y)))
+                            .collect();
                     }
                     if d.phase == Phase::Move && !s.board_drag_moved {
                         s.board_snapshot();
                         s.board_drag_moved = true;
                     }
-                    if let Some((drag, ox, oy)) = s.board_drag
-                        && drag == index
-                        && let Some(card) = s.board_cards.get_mut(index)
-                    {
-                        card.x = ox + d.dx;
-                        card.y = oy + d.dy;
+                    if d.phase == Phase::Move {
+                        let (dx, dy) = (d.dx / s.board_zoom, d.dy / s.board_zoom);
+                        for (drag, ox, oy) in s.board_drag.clone() {
+                            if let Some(card) = s.board_cards.get_mut(drag) {
+                                card.x = ox + dx;
+                                card.y = oy + dy;
+                            }
+                        }
                     }
                     if d.phase == Phase::Up {
-                        s.board_drag = None;
+                        s.board_drag.clear();
                         s.board_drag_moved = false;
                         s.board_save();
                     }
@@ -528,10 +636,20 @@ fn element(s: &State, p: &Palette, dark: bool, index: usize, card: &BoardCard) -
                 });
             }
         }
-        BoardTool::Eraser => {
+        BoardTool::Select if !s.board_space && !editing => {
             el = el.on_press(move |s: &mut State| {
-                s.board_selected = Some(index);
-                s.delete_board_selected();
+                if s.board_text_edit.is_some() {
+                    s.commit_board_text();
+                }
+                s.board_focus(index);
+            });
+        }
+        BoardTool::Eraser if !card.locked => {
+            el = el.on_press(move |s: &mut State| {
+                s.board_snapshot();
+                s.board_cards.remove(index);
+                s.board_clear_selection();
+                s.board_save();
             });
         }
         _ => {}
@@ -550,6 +668,7 @@ fn element(s: &State, p: &Palette, dark: bool, index: usize, card: &BoardCard) -
         .h_full()
         .padding(4.0)
         .color(p.text)
+        .align(text_align(card.align))
         .caret(p.accent, p.accent.alpha(0.24))
         .on_edit(|s: &mut State| &mut s.board_text_edit.as_mut().expect("edited board text").1)
         .on_submit(|s: &mut State, _: &mut Tx| s.commit_board_text())
@@ -561,10 +680,17 @@ fn element(s: &State, p: &Palette, dark: bool, index: usize, card: &BoardCard) -
                 false
             }
         });
-        el.child(field)
+        el = el.child(field);
     } else {
-        el.child(body(card, p, dark))
+        el = el.child(body(card, p, dark));
     }
+    if card.locked {
+        let badge = rune::el()
+            .absolute(card.w - 20.0, 4.0)
+            .child(icon(&icons::LOCK, 12.0).color(p.faint));
+        el = el.child(badge);
+    }
+    el
 }
 
 fn draft_element(p: &Palette, dark: bool, draft: &BoardCard, hint: &str) -> El {
@@ -584,43 +710,71 @@ fn body_with_hint(card: &BoardCard, p: &Palette, dark: bool, hint: &str) -> El {
     let stroke = accent(card.color.min(ACCENT_COUNT - 1), dark);
     let fill = card.fill.map(|i| accent(i.min(ACCENT_COUNT - 1), dark));
     match card.kind {
-        BoardKind::Card => el()
-            .w_full()
-            .h_full()
-            .radius(10.0)
-            .fill(
-                fill.map(|c| c.alpha(0.16))
-                    .unwrap_or(Color::BLACK.alpha(0.0)),
-            )
-            .border(card.stroke, stroke)
-            .child(
-                col()
-                    .padding(12.0)
-                    .gap(6.0)
-                    .child(text(card.label.clone()).font(type_::LABEL).color(p.text))
-                    .children(
-                        (!hint.is_empty())
-                            .then(|| text(hint).font(type_::SECTION).color(p.faint).wrap()),
-                    ),
-            ),
-        BoardKind::Rect => el()
-            .w_full()
-            .h_full()
-            .radius(7.0)
-            .fill(
-                fill.map(|c| c.alpha(0.2))
-                    .unwrap_or(Color::BLACK.alpha(0.0)),
-            )
-            .border(card.stroke, stroke),
+        BoardKind::Card => {
+            let body = el()
+                .w_full()
+                .h_full()
+                .radius(if card.round { 10.0 } else { 2.0 })
+                .fill(
+                    fill.map(|c| c.alpha(0.16))
+                        .unwrap_or(Color::BLACK.alpha(0.0)),
+                )
+                .border(card.stroke, stroke)
+                .child(
+                    col()
+                        .padding(12.0)
+                        .gap(6.0)
+                        .child(
+                            text(card.label.clone())
+                                .font(type_::LABEL)
+                                .color(p.text)
+                                .align(text_align(card.align)),
+                        )
+                        .children(
+                            (!hint.is_empty())
+                                .then(|| text(hint).font(type_::SECTION).color(p.faint).wrap()),
+                        ),
+                );
+            border_style(body, card)
+        }
+        BoardKind::Rect => {
+            let body = el()
+                .w_full()
+                .h_full()
+                .radius(if card.round { 7.0 } else { 0.0 })
+                .fill(
+                    fill.map(|c| c.alpha(0.2))
+                        .unwrap_or(Color::BLACK.alpha(0.0)),
+                )
+                .border(card.stroke, stroke);
+            border_style(body, card)
+        }
         BoardKind::Ellipse => shape(card, dark, ShapeKind::Ellipse),
         BoardKind::Diamond => shape(card, dark, ShapeKind::Diamond),
         BoardKind::Text => el().w_full().h_full().padding(4.0).child(
             text(card.label.clone())
                 .font(TextStyle::new(card.text_size, 400.0).lh(card.text_size * 1.35))
                 .color(p.text)
+                .align(text_align(card.align))
                 .wrap(),
         ),
         BoardKind::Line | BoardKind::Arrow | BoardKind::Draw => path_body(card, dark),
+    }
+}
+
+fn text_align(align: u8) -> Align {
+    match align {
+        1 => Align::Center,
+        2 => Align::End,
+        _ => Align::Start,
+    }
+}
+
+fn border_style(body: El, card: &BoardCard) -> El {
+    match card.stroke_style {
+        1 => body.border_dash(8.0, 5.0),
+        2 => body.border_dash(1.5, 4.0),
+        _ => body,
     }
 }
 
@@ -628,37 +782,159 @@ fn path_body(card: &BoardCard, dark: bool) -> El {
     let w = card.w;
     let h = card.h;
     let points = card.points.clone();
-    let arrow = card.kind == BoardKind::Arrow;
+    let start = card.start_head.unwrap_or(0);
+    let end = card.end_head.unwrap_or(match card.kind {
+        BoardKind::Arrow => 1,
+        _ => 0,
+    });
     let width = card.stroke;
+    let style = card.stroke_style;
     let color = accent(card.color.min(ACCENT_COUNT - 1), dark);
     canvas_with(move |_, _| {
         let scaled: Vec<[f32; 2]> = points.iter().map(|p| [p[0] * w, p[1] * h]).collect();
-        path_shape(&scaled, arrow, color, width)
+        path_shape(&scaled, start, end, color, width, style)
     })
     .w_full()
     .h_full()
 }
 
-fn path_shape(points: &[[f32; 2]], arrow: bool, color: Color, width: f32) -> Shape {
+fn path_shape(
+    points: &[[f32; 2]],
+    start_head: u8,
+    end_head: u8,
+    color: Color,
+    width: f32,
+    style: u8,
+) -> Shape {
     let mut shape = Shape::new();
     if points.len() < 2 {
         return shape;
     }
-    shape = shape.stroke_with(points.to_vec(), false, width, LineCap::Round, color);
-    if arrow {
-        let p1 = points[points.len() - 1];
-        let p0 = points[points.len() - 2];
-        let angle = (p1[1] - p0[1]).atan2(p1[0] - p0[0]);
-        let size = (width * 4.5).max(10.0);
-        for delta in [0.55f32, -0.55] {
-            let a = angle + std::f32::consts::PI + delta;
+    shape = stroke_styled(shape, points.to_vec(), false, width, color, style);
+    let first = points[0];
+    let second = points[1];
+    let last = points[points.len() - 1];
+    let before = points[points.len() - 2];
+    shape = head_shape(
+        shape,
+        first,
+        [first[0] - second[0], first[1] - second[1]],
+        start_head,
+        color,
+        width,
+    );
+    shape = head_shape(
+        shape,
+        last,
+        [last[0] - before[0], last[1] - before[1]],
+        end_head,
+        color,
+        width,
+    );
+    shape
+}
+
+fn head_shape(
+    mut shape: Shape,
+    tip: [f32; 2],
+    direction: [f32; 2],
+    head: u8,
+    color: Color,
+    width: f32,
+) -> Shape {
+    if head == 0 {
+        return shape;
+    }
+    let len = (direction[0] * direction[0] + direction[1] * direction[1]).sqrt();
+    if len < 0.001 {
+        return shape;
+    }
+    let angle = direction[1].atan2(direction[0]);
+    let size = (width * 4.5).max(10.0);
+    match head {
+        1 => {
+            for delta in [0.55f32, -0.55] {
+                let a = angle + std::f32::consts::PI + delta;
+                shape = shape.line(
+                    tip,
+                    [tip[0] + size * a.cos(), tip[1] + size * a.sin()],
+                    width,
+                    LineCap::Round,
+                    color,
+                );
+            }
+        }
+        2 => {
+            let px = -angle.sin() * size * 0.55;
+            let py = angle.cos() * size * 0.55;
             shape = shape.line(
-                p1,
-                [p1[0] + size * a.cos(), p1[1] + size * a.sin()],
+                [tip[0] + px, tip[1] + py],
+                [tip[0] - px, tip[1] - py],
                 width,
                 LineCap::Round,
                 color,
             );
+        }
+        _ => {
+            let radius = (width * 2.2).max(4.0);
+            let circle: Vec<[f32; 2]> = (0..14)
+                .map(|i| {
+                    let a = i as f32 / 14.0 * std::f32::consts::TAU;
+                    [tip[0] + radius * a.cos(), tip[1] + radius * a.sin()]
+                })
+                .collect();
+            shape = shape.fill(circle, color);
+        }
+    }
+    shape
+}
+
+fn stroke_styled(
+    mut shape: Shape,
+    points: Vec<[f32; 2]>,
+    closed: bool,
+    width: f32,
+    color: Color,
+    style: u8,
+) -> Shape {
+    if style == 0 {
+        return shape.stroke_with(points, closed, width, LineCap::Round, color);
+    }
+    let mut path = points;
+    if closed && path.len() > 2 {
+        path.push(path[0]);
+    }
+    let (dash, gap): (f32, f32) = if style == 1 { (10.0, 6.0) } else { (1.0, 6.0) };
+    let mut on = true;
+    let mut remaining = dash;
+    for pair in path.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let dx = b[0] - a[0];
+        let dy = b[1] - a[1];
+        let len = (dx * dx + dy * dy).sqrt();
+        if len < 0.001 {
+            continue;
+        }
+        let mut walked: f32 = 0.0;
+        while walked < len {
+            let step = remaining.min(len - walked);
+            let t0 = walked / len;
+            let t1 = (walked + step) / len;
+            if on {
+                shape = shape.line(
+                    [a[0] + dx * t0, a[1] + dy * t0],
+                    [a[0] + dx * t1, a[1] + dy * t1],
+                    width,
+                    LineCap::Round,
+                    color,
+                );
+            }
+            walked += step;
+            remaining -= step;
+            if remaining <= 0.001 {
+                on = !on;
+                remaining = if on { dash } else { gap };
+            }
         }
     }
     shape
@@ -676,14 +952,15 @@ fn shape(card: &BoardCard, dark: bool, kind: ShapeKind) -> El {
     let w = card.w;
     let h = card.h;
     let width = card.stroke;
+    let style = card.stroke_style;
     canvas_with(move |_, _| {
         let cx = w / 2.0;
         let cy = h / 2.0;
-        let points = match kind {
+        let points: Vec<[f32; 2]> = match kind {
             ShapeKind::Diamond => vec![[cx, 0.0], [w, cy], [cx, h], [0.0, cy]],
-            ShapeKind::Ellipse => (0..48)
+            ShapeKind::Ellipse => (0..64)
                 .map(|i| {
-                    let a = i as f32 / 48.0 * std::f32::consts::TAU;
+                    let a = i as f32 / 64.0 * std::f32::consts::TAU;
                     [cx + cx * a.cos(), cy + cy * a.sin()]
                 })
                 .collect(),
@@ -692,63 +969,146 @@ fn shape(card: &BoardCard, dark: bool, kind: ShapeKind) -> El {
         if let Some(fill) = fill {
             shape = shape.fill(points.clone(), fill.alpha(0.2));
         }
-        shape.stroke_with(points, true, width, LineCap::Round, stroke)
+        stroke_styled(shape, points, true, width, stroke, style)
     })
     .w_full()
     .h_full()
 }
 
 fn properties(s: &State, p: &Palette, dark: bool, card: &BoardCard, _index: usize) -> El {
+    let t = s.t();
+    let is_text = card.kind == BoardKind::Text;
+    let is_path = matches!(card.kind, BoardKind::Line | BoardKind::Arrow);
     let mut panel = col()
         .key("board-properties")
-        .w(196.0)
+        .w(208.0)
+        .max_h(620.0)
         .gap(6.0)
         .padding(10.0)
         .radius(10.0)
         .fill(p.card)
         .border(1.0, p.border)
         .shadow(18.0, 40.0, Color::BLACK.alpha(0.35))
-        .micro_controls()
-        .child(label(p, s.t().stroke))
-        .child(swatches(p, dark, card.color, |s, i| s.set_board_stroke(i)))
-        .child(label(p, s.t().background))
-        .child(fill_swatches(p, dark, card.fill, |s, fill| {
-            s.set_board_fill(fill)
-        }))
-        .child(label(p, s.t().stroke_width))
-        .child(
-            row()
-                .gap(4.0)
-                .child(chip(p, "1", card.stroke <= 1.0, |s| {
-                    s.set_board_stroke_width(1.0)
-                }))
-                .child(chip(p, "2", card.stroke > 1.0 && card.stroke < 3.0, |s| {
-                    s.set_board_stroke_width(2.0)
-                }))
-                .child(chip(p, "4", card.stroke >= 3.0, |s| {
-                    s.set_board_stroke_width(4.0)
-                })),
-        );
-    if card.kind == BoardKind::Text {
-        panel = panel.child(label(p, s.t().text_size)).child(
-            row()
-                .gap(4.0)
-                .child(chip(p, "14", card.text_size < 16.0, |s| {
-                    s.set_board_text_size(14.0)
-                }))
-                .child(chip(
-                    p,
-                    "18",
-                    card.text_size >= 16.0 && card.text_size < 21.0,
-                    |s| s.set_board_text_size(18.0),
-                ))
-                .child(chip(p, "24", card.text_size >= 21.0, |s| {
-                    s.set_board_text_size(24.0)
-                })),
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .micro_controls();
+    let count = s.board_selection_indices().len();
+    if count > 1 {
+        panel = panel.child(
+            text(format!("{count} selected"))
+                .font(type_::SECTION)
+                .color(p.accent),
         );
     }
     panel = panel
-        .child(label(p, s.t().opacity))
+        .child(label(p, t.stroke))
+        .child(swatches(p, dark, card.color, |s, i| s.set_board_stroke(i)));
+    if !is_text {
+        panel = panel
+            .child(label(p, t.background))
+            .child(fill_swatches(p, dark, card.fill, |s, fill| {
+                s.set_board_fill(fill)
+            }))
+            .child(label(p, t.stroke_width))
+            .child(
+                row()
+                    .gap(4.0)
+                    .child(chip(p, "1", card.stroke <= 1.0, |s| {
+                        s.set_board_stroke_width(1.0)
+                    }))
+                    .child(chip(p, "2", card.stroke > 1.0 && card.stroke < 3.0, |s| {
+                        s.set_board_stroke_width(2.0)
+                    }))
+                    .child(chip(p, "4", card.stroke >= 3.0, |s| {
+                        s.set_board_stroke_width(4.0)
+                    })),
+            )
+            .child(label(p, "Stroke style"))
+            .child(
+                row()
+                    .gap(4.0)
+                    .child(chip(p, "—", card.stroke_style == 0, |s| {
+                        s.set_board_stroke_style(0)
+                    }))
+                    .child(chip(p, "- -", card.stroke_style == 1, |s| {
+                        s.set_board_stroke_style(1)
+                    }))
+                    .child(chip(p, "···", card.stroke_style == 2, |s| {
+                        s.set_board_stroke_style(2)
+                    })),
+            );
+    }
+    if matches!(card.kind, BoardKind::Card | BoardKind::Rect) {
+        panel = panel.child(label(p, "Edges")).child(
+            row()
+                .gap(4.0)
+                .child(chip(p, "Sharp", !card.round, |s| s.set_board_round(false)))
+                .child(chip(p, "Round", card.round, |s| s.set_board_round(true))),
+        );
+    }
+    if is_path {
+        let start = card.start_head.unwrap_or(0);
+        let end = card.end_head.unwrap_or(match card.kind {
+            BoardKind::Arrow => 1,
+            _ => 0,
+        });
+        panel = panel
+            .child(label(p, "Start"))
+            .child(
+                row()
+                    .gap(4.0)
+                    .child(chip(p, "○", start == 0, |s| s.set_board_start_head(0)))
+                    .child(chip(p, "→", start == 1, |s| s.set_board_start_head(1)))
+                    .child(chip(p, "|", start == 2, |s| s.set_board_start_head(2)))
+                    .child(chip(p, "●", start == 3, |s| s.set_board_start_head(3))),
+            )
+            .child(label(p, "End"))
+            .child(
+                row()
+                    .gap(4.0)
+                    .child(chip(p, "○", end == 0, |s| s.set_board_end_head(0)))
+                    .child(chip(p, "→", end == 1, |s| s.set_board_end_head(1)))
+                    .child(chip(p, "|", end == 2, |s| s.set_board_end_head(2)))
+                    .child(chip(p, "●", end == 3, |s| s.set_board_end_head(3))),
+            );
+    }
+    if is_text {
+        panel = panel
+            .child(label(p, "Font size"))
+            .child(
+                row()
+                    .gap(4.0)
+                    .child(chip(p, "S", card.text_size < 16.0, |s| {
+                        s.set_board_text_size(14.0)
+                    }))
+                    .child(chip(
+                        p,
+                        "M",
+                        card.text_size >= 16.0 && card.text_size < 21.0,
+                        |s| s.set_board_text_size(18.0),
+                    ))
+                    .child(chip(
+                        p,
+                        "L",
+                        card.text_size >= 21.0 && card.text_size < 28.0,
+                        |s| s.set_board_text_size(24.0),
+                    ))
+                    .child(chip(p, "XL", card.text_size >= 28.0, |s| {
+                        s.set_board_text_size(32.0)
+                    })),
+            )
+            .child(label(p, "Align"))
+            .child(
+                row()
+                    .gap(4.0)
+                    .child(chip(p, "L", card.align == 0, |s| s.set_board_text_align(0)))
+                    .child(chip(p, "C", card.align == 1, |s| s.set_board_text_align(1)))
+                    .child(chip(p, "R", card.align == 2, |s| s.set_board_text_align(2))),
+            );
+    }
+    panel = panel
+        .child(label(p, t.opacity))
         .child(
             row()
                 .gap(4.0)
@@ -772,34 +1132,36 @@ fn properties(s: &State, p: &Palette, dark: bool, card: &BoardCard, _index: usiz
                 .child(icon_tool(
                     "board-duplicate",
                     &icons::COPY,
-                    s.t().duplicate,
+                    t.duplicate,
                     p,
                     |s| s.duplicate_board_selected(),
                 ))
                 .child(icon_tool(
-                    "board-back",
-                    &icons::BACK,
-                    s.t().send_back,
+                    "board-lock",
+                    if card.locked {
+                        &icons::UNLOCK
+                    } else {
+                        &icons::LOCK
+                    },
+                    if card.locked { "Unlock" } else { "Lock" },
                     p,
-                    |s| s.board_layer(false),
+                    |s| s.toggle_board_lock(),
                 ))
+                .child(icon_tool("board-back", &icons::BACK, t.send_back, p, |s| {
+                    s.board_layer(false)
+                }))
                 .child(icon_tool(
                     "board-front",
                     &icons::FRONT,
-                    s.t().bring_front,
+                    t.bring_front,
                     p,
                     |s| s.board_layer(true),
                 ))
-                .child(icon_tool(
-                    "board-delete",
-                    &icons::TRASH,
-                    s.t().delete,
-                    p,
-                    |s| s.delete_board_selected(),
-                )),
+                .child(icon_tool("board-delete", &icons::TRASH, t.delete, p, |s| {
+                    s.delete_board_selected()
+                })),
         );
-    panel = panel.child(el().h(2.0));
-    panel
+    panel.child(el().h(2.0))
 }
 
 fn label(p: &Palette, text_value: &str) -> El {
@@ -901,11 +1263,15 @@ fn tool(
     value: BoardTool,
 ) -> El {
     let on = s.board_tool == value;
+    let help = match tool_shortcut(value) {
+        Some(shortcut) => format!("{label} — {shortcut}"),
+        None => label.to_string(),
+    };
     let mut button = row()
         .key(key)
         .role("button")
-        .label(label)
-        .help(label)
+        .label(help.clone())
+        .help(help)
         .size(28.0, 28.0)
         .center()
         .radius(6.0)
@@ -957,6 +1323,64 @@ fn zoom_button(
         .on_press(f)
         .micro_press()
         .child(text(label).font(type_::SECTION).color(p.muted))
+}
+
+fn zoom_icon(
+    key: &'static str,
+    glyph: &'static Icon,
+    label: &str,
+    p: &Palette,
+    f: impl Fn(&mut State) + 'static,
+) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .help(label)
+        .size(22.0, 22.0)
+        .center()
+        .radius(5.0)
+        .hover(p.hover)
+        .on_press(f)
+        .micro_press()
+        .child(icon(glyph, 12.0).color(p.muted))
+}
+
+fn tool_shortcut(tool: BoardTool) -> Option<&'static str> {
+    match tool {
+        BoardTool::Select => Some("V or 1"),
+        BoardTool::Hand => Some("H"),
+        BoardTool::Card => Some("N or 9"),
+        BoardTool::Rect => Some("R or 2"),
+        BoardTool::Ellipse => Some("O or 4"),
+        BoardTool::Diamond => Some("D or 3"),
+        BoardTool::Text => Some("T or 8"),
+        BoardTool::Draw => Some("P or 7"),
+        BoardTool::Line => Some("L or 6"),
+        BoardTool::Arrow => Some("A or 5"),
+        BoardTool::Eraser => Some("E or 0"),
+    }
+}
+
+fn tool_lock(s: &State, p: &Palette) -> El {
+    let on = s.board_tool_lock;
+    let mut button = row()
+        .key("board-tool-lock")
+        .role("switch")
+        .checked(on)
+        .label("Keep selected tool active after drawing")
+        .help("Keep selected tool active — Q")
+        .size(28.0, 28.0)
+        .center()
+        .radius(6.0)
+        .on_press(|s: &mut State| s.toggle_board_tool_lock())
+        .micro_press();
+    button = if on {
+        button.fill(p.accent_soft)
+    } else {
+        button.hover(p.hover)
+    };
+    button.child(icon(&icons::LOCK, 13.0).color(if on { p.accent } else { p.muted }))
 }
 
 fn colors(s: &State, p: &Palette, dark: bool) -> El {

@@ -11,7 +11,7 @@ use crate::motion::MicroMotion;
 use crate::state::{State, Status};
 use crate::theme::Palette;
 
-const CRYSTAL: &[u8] = include_bytes!("../../assets/kyanote-dev-logo.png");
+const CRYSTAL: &[u8] = include_bytes!("../../assets/kyanote-crystal.png");
 
 fn logo(s: &State, p: &Palette) -> El {
     let inner = match &s.image_cache {
