@@ -26,5 +26,9 @@ if [ ! -f dist/Kyanote.exe ]; then
 fi
 
 mkdir -p dist
+# wixl extracts <Icon SourceFile> into ./Icon; keep the tree clean even when it fails.
+cleanup() { rm -rf "$ROOT/Icon"; }
+trap cleanup EXIT
 "$WIXL" -a x64 -D "Version=$VERSION" -o "$OUT" packaging/windows/kyanote.wxs
+cleanup
 echo "Built $OUT"

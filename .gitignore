@@ -1,6 +1,7 @@
 # Build output
 /target/
 /dist/
+/Icon/
 /AppDir/
 squashfs-root/
 
