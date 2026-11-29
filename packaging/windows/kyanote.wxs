@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product
+    Id="*"
+    Name="Kyanote"
+    Language="1033"
+    Version="$(var.Version).0"
+    Manufacturer="Kyanote"
+    UpgradeCode="570c3ec5-7218-4f83-948c-5fb35daed717">
+    <Package
+      InstallerVersion="500"
+      Compressed="yes"
+      InstallScope="perMachine"/>
+    <MajorUpgrade DowngradeErrorMessage="Ya hay una versión más nueva de Kyanote instalada."/>
+    <Media Id="1" Cabinet="Kyanote.cab" EmbedCab="yes"/>
+    <Icon Id="KyanoteIcon" SourceFile="assets/kyanote.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="KyanoteIcon"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="APPLICATIONFOLDER" Name="Kyanote">
+          <Component Id="KyanoteExe" Guid="6fc60f67-0c3e-4c68-ae8c-99860891be39">
+            <File Id="KyanoteExeFile" Source="dist/Kyanote.exe" KeyPath="yes">
+              <Shortcut
+                Id="StartMenuShortcut"
+                Directory="ProgramMenuFolder"
+                Name="Kyanote"
+                WorkingDirectory="APPLICATIONFOLDER"
+                Advertise="no"
+                Icon="KyanoteIcon"/>
+              <Shortcut
+                Id="DesktopShortcut"
+                Directory="DesktopFolder"
+                Name="Kyanote"
+                WorkingDirectory="APPLICATIONFOLDER"
+                Advertise="no"
+                Icon="KyanoteIcon"/>
+            </File>
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder"/>
+      <Directory Id="DesktopFolder"/>
+    </Directory>
+    <Feature Id="MainFeature" Title="Kyanote" Level="1">
+      <ComponentRef Id="KyanoteExe"/>
+    </Feature>
+  </Product>
+</Wix>

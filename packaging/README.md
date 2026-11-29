@@ -30,6 +30,31 @@ entrada `.desktop` instalada, no al icono embebido. Opciones:
 3. En X11 el icono de ventana (`_NET_WM_ICON`) se usa directamente; en KDE/Wayland también
    `xdg-toplevel-icon-v1`. En GNOME hace falta la integración anterior.
 
+## Windows
+
+El `.exe` se compila con `cargo-xwin`:
+
+```sh
+./scripts/build-windows.sh
+# dist/Kyanote.exe
+```
+
+El binario lleva embebidos el icono (`assets/kyanote.ico`), la información de versión y un
+manifest con DPI awareness. En release usa el subsistema GUI, así que no abre una consola.
+
+Para generar el instalador MSI (instala en `Program Files\Kyanote` y crea accesos en el menú
+inicio y el escritorio):
+
+```sh
+# Linux: necesita msitools (wixl)
+./scripts/build-msi.sh
+# dist/Kyanote-<version>-x64.msi
+```
+
+En Windows se puede abrir el MSI directamente; también se puede construir con WiX Toolset
+(`candle` + `light`) o con `msitools` en Linux. `WIXL=/ruta/a/wixl` permite usar una copia
+local.
+
 ## Instancia única
 
 La app usa un socket en `$XDG_RUNTIME_DIR` (Linux/macOS) o un puerto loopback (Windows). Una

@@ -159,6 +159,18 @@ frame loop nunca toca el disco. El autosave se agrupa 420 ms dentro del worker y
 
 El plan completo, fases y pendientes están en [`PLAN.md`](PLAN.md).
 
+## Builds
+
+```sh
+./scripts/build-all.sh
+```
+
+Genera:
+
+- `dist/Kyanote-x86_64.AppImage`
+- `dist/Kyanote.exe` (icono, versión y manifest embebidos; subsistema GUI)
+- `dist/Kyanote-<version>-x64.msi` (instalador; requiere `msitools`/`wixl`)
+
 ## Instalar en Linux
 
 ```sh
