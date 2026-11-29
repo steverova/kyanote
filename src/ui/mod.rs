@@ -8,6 +8,7 @@ use crate::motion::MicroMotion;
 use crate::state::{DragTarget, MenuTarget, State};
 use crate::theme::Palette;
 
+pub mod board;
 pub mod command_palette;
 pub mod dialogs;
 pub mod editor;
@@ -106,7 +107,17 @@ pub fn workspace(s: &State, p: &Palette, dark: bool, cx: &mut Cx<State>) -> El {
                 .truncate()
                 .grow(1.0),
         )
-        .child(mode_button(s, p))
+        .children((!s.board_open).then(|| mode_button(s, p)))
+        .children(s.board_enabled.then(|| {
+            icon_toggle(
+                "open-board",
+                &icons::BOARD,
+                t.board,
+                s.board_open,
+                p,
+                |s: &mut State, _| s.board_open = !s.board_open,
+            )
+        }))
         .child(icon_label_button(
             "top-search",
             &icons::SEARCH,
@@ -143,7 +154,12 @@ pub fn workspace(s: &State, p: &Palette, dark: bool, cx: &mut Cx<State>) -> El {
         body = body.child(sidebar::view(s, p, dark));
         body = body.child(divider(s, p, DragTarget::Sidebar, "sidebar-drag"));
     }
-    body = body.child(editor::view(s, p, dark).grow(1.0).min_h(0.0));
+    let center = if s.board_open {
+        board::view(s, p, dark)
+    } else {
+        editor::view(s, p, dark)
+    };
+    body = body.child(center.grow(1.0).min_h(0.0));
     if s.show_panel {
         body = body.child(divider(s, p, DragTarget::Panel, "panel-drag"));
         body = body.child(panel::view(s, p));

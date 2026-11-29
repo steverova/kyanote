@@ -167,6 +167,13 @@ pub enum DragTarget {
     Panel,
 }
 
+#[derive(Clone, Debug)]
+pub struct BoardCard {
+    pub x: f32,
+    pub y: f32,
+    pub label: String,
+}
+
 pub struct SplitPreview {
     pub path: String,
     pub text: String,
@@ -246,6 +253,10 @@ pub struct State {
     pub graph_global: bool,
     pub vault_switcher: bool,
     pub vault_menu: bool,
+    pub board_enabled: bool,
+    pub board_open: bool,
+    pub board_cards: Vec<BoardCard>,
+    pub board_drag: Option<(usize, f32, f32)>,
     pub frontmatter_range: Option<(usize, usize)>,
     pub history_back: Vec<String>,
     pub history_forward: Vec<String>,
@@ -337,6 +348,7 @@ pub fn init() -> State {
         .round();
     let recent = prefs.get::<Vec<String>>("recent").unwrap_or_default();
     let recent_notes = prefs.get::<Vec<String>>("recent_notes").unwrap_or_default();
+    let board_enabled = prefs.get::<bool>("board_enabled").unwrap_or(false);
     let last = prefs
         .get::<String>("last_vault")
         .filter(|p| Path::new(p).is_dir())
@@ -389,6 +401,21 @@ pub fn init() -> State {
         graph_global: false,
         vault_switcher: false,
         vault_menu: false,
+        board_enabled,
+        board_open: false,
+        board_cards: vec![
+            BoardCard {
+                x: 56.0,
+                y: 56.0,
+                label: "Idea".into(),
+            },
+            BoardCard {
+                x: 280.0,
+                y: 56.0,
+                label: "Tarea".into(),
+            },
+        ],
+        board_drag: None,
         history_back: Vec::new(),
         history_forward: Vec::new(),
         navigating: false,
@@ -772,6 +799,25 @@ impl State {
         self.palette = None;
     }
 
+    pub fn toggle_board(&mut self) {
+        self.board_enabled = !self.board_enabled;
+        if !self.board_enabled {
+            self.board_open = false;
+        }
+        let _ = self.prefs.set("board_enabled", &self.board_enabled);
+    }
+
+    pub fn add_board_card(&mut self) {
+        let n = self.board_cards.len();
+        let x = 56.0 + (n as f32 * 28.0) % 320.0;
+        let y = 120.0 + (n as f32 * 24.0) % 240.0;
+        self.board_cards.push(BoardCard {
+            x,
+            y,
+            label: format!("{} {}", self.t().board_card, n + 1),
+        });
+    }
+
     pub fn set_sidebar_view(&mut self, view: SidebarView) {
         self.sidebar_view = view;
     }
@@ -839,6 +885,7 @@ impl State {
     }
 
     pub fn open_note(&mut self, path: &str, tx: &mut Tx) {
+        self.board_open = false;
         self.record_history(path);
         self.push_recent_note(path);
         if let Some(index) = self.tabs.iter().position(|tab| tab == path) {
@@ -860,6 +907,7 @@ impl State {
     }
 
     pub fn open_note_in_new_tab(&mut self, path: &str, tx: &mut Tx) {
+        self.board_open = false;
         self.record_history(path);
         self.push_recent_note(path);
         if let Some(index) = self.tabs.iter().position(|tab| tab == path) {
@@ -2632,6 +2680,7 @@ pub fn scenes() -> &'static [Scene] {
         ("properties", properties_scene),
         ("vaults", vaults_scene),
         ("vault-menu", vault_menu_scene),
+        ("board", board_scene),
         ("font", font_scene),
         ("no-panel", no_panel_scene),
         ("hybrid", hybrid_scene),
@@ -2728,6 +2777,12 @@ fn no_panel_scene(s: &mut State) {
 fn font_scene(s: &mut State) {
     demo(s);
     s.choose_system_font("DejaVu Sans".into());
+}
+
+fn board_scene(s: &mut State) {
+    demo(s);
+    s.board_enabled = true;
+    s.board_open = true;
 }
 
 fn vault_menu_scene(s: &mut State) {

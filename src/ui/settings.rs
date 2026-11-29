@@ -60,6 +60,19 @@ pub fn overlay(s: &State, p: &Palette, dark: bool) -> El {
         ))
         .child(setting_row(
             p,
+            &icons::BOARD,
+            t.board_experimental,
+            toggle_switch(
+                p,
+                t,
+                "toggle-board",
+                None,
+                s.board_enabled,
+                |s: &mut State| s.toggle_board(),
+            ),
+        ))
+        .child(setting_row(
+            p,
             &icons::WINDOW,
             t.window_controls,
             toggle_switch(

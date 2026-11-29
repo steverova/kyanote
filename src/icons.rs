@@ -52,6 +52,7 @@ pub static SWITCH: Icon = i(L::ArrowLeftRight);
 pub static CHECK: Icon = i(L::Check);
 pub static CALENDAR: Icon = i(L::Calendar);
 pub static CLOCK: Icon = i(L::Clock);
+pub static BOARD: Icon = i(L::LayoutDashboard);
 pub static MORE: Icon = i(L::Ellipsis);
 pub static MINIMIZE: Icon = i(L::Minus);
 pub static MAXIMIZE: Icon = i(L::Square);

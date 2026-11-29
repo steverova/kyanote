@@ -567,6 +567,28 @@ fn e2e_daily_note_frontmatter_table_and_graph_are_reachable() {
 }
 
 #[test]
+fn e2e_experimental_board_toggles_and_adds_cards() {
+    let mut app = E2e::new("board", &[("Nota.md", "# Nota\n")]);
+    app.open_note("Nota.md");
+    app.click("sidebar-settings");
+    app.click("toggle-board");
+    app.click("settings-done");
+    assert!(app.state().board_enabled, "the setting enables the board");
+    assert!(
+        app.rt().find("open-board").is_some(),
+        "the topbar button appears"
+    );
+    app.click("open-board");
+    assert!(app.state().board_open);
+    assert!(app.rt().find("board").is_some(), "the board view renders");
+    let cards = app.state().board_cards.len();
+    app.click("board-add");
+    assert_eq!(app.state().board_cards.len(), cards + 1);
+    app.click("board-close");
+    assert!(!app.state().board_open);
+}
+
+#[test]
 fn e2e_sidebar_views_and_vault_menu() {
     let mut app = E2e::new("views", &[("A.md", "# A\n"), ("B.md", "# B\n")]);
     app.open_note("A.md");
