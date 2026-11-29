@@ -1,2 +1,49 @@
-/target
-/dist
+# Build output
+/target/
+/dist/
+/AppDir/
+squashfs-root/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Editor and OS noise
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+.fleet/
+
+# Logs, patches and temporary files
+*.log
+*.tmp
+*.orig
+*.rej
+
+# Rust leftovers
+**/*.rs.bk
+*.profraw
+*.profdata
+
+# Coverage and benchmark reports
+coverage/
+lcov.info
+criterion/
+
+# Packaged binaries outside dist/
+*.AppImage
+*.exe
+*.msi
+*.dmg
+*.pkg
+*.deb
+*.rpm
+*.snap
+*.flatpak
+*.app
