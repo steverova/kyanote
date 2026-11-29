@@ -156,6 +156,22 @@ impl E2e {
         self.frame();
     }
 
+    fn key_down(&mut self, key: Key) {
+        self.rt().key(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+        self.frame();
+    }
+
+    fn key_up(&mut self, key: Key) {
+        self.rt().key_up(KeyEvent {
+            key,
+            mods: Mods::default(),
+        });
+        self.frame();
+    }
+
     fn type_text(&mut self, text: &str) {
         self.key(KeyEvent {
             key: Key::Text(text.into()),
@@ -622,6 +638,110 @@ fn e2e_experimental_board_toggles_and_adds_cards() {
         app.wait(|s| s.board_cards.len() == cards + 4),
         "the board reloads from Boards/board.json"
     );
+}
+
+#[test]
+fn e2e_board_moves_resizes_draws_and_pans() {
+    let mut app = E2e::new("board-tools", &[("Nota.md", "# Nota\n")]);
+    app.open_note("Nota.md");
+    app.click("sidebar-settings");
+    app.click("toggle-board");
+    app.click("settings-done");
+    app.click("open-board");
+    assert!(app.state().board_open, "the board opens");
+    assert!(app.rt().find("board").is_some(), "the board renders");
+    let _cards = app.state().board_cards.len();
+
+    // Selecting a card and dragging moves it.
+    let (x0, y0) = app.rt().find("board-card-0").expect("first card");
+    let (start_x, start_y) = {
+        let card = &app.state().board_cards[0];
+        (card.x, card.y)
+    };
+    app.drag((x0, y0), (x0 + 70.0, y0 + 50.0));
+    let card = &app.state().board_cards[0];
+    assert!(
+        (card.x - (start_x + 70.0)).abs() < 4.0 && (card.y - (start_y + 50.0)).abs() < 4.0,
+        "dragging the selected card moves it"
+    );
+    assert_eq!(app.state().board_selected, Some(0));
+
+    // The corner handle resizes it.
+    let (w0, h0) = (card.w, card.h);
+    let (hx, hy) = app.rt().find("board-handle-3").expect("resize handle");
+    app.drag((hx, hy), (hx + 44.0, hy + 30.0));
+    let card = &app.state().board_cards[0];
+    assert!(
+        card.w > w0 + 24.0 && card.h > h0 + 12.0,
+        "the bottom-right handle resizes the card"
+    );
+
+    let (cx, cy) = app.rt().find("board-canvas").expect("board viewport");
+
+    // Text is created and edited inline.
+    app.click("board-tool-text");
+    app.click_at(cx - 260.0, cy - 150.0);
+    assert!(app.state().board_text_edit.is_some(), "text editing starts");
+    app.type_text("Hola board");
+    app.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    assert!(app.state().board_text_edit.is_none());
+    let card = app.state().board_cards.last().expect("text card");
+    assert_eq!(card.kind, state::BoardKind::Text);
+    assert_eq!(card.label, "Hola board");
+    assert_eq!(app.state().board_tool, state::BoardTool::Select);
+
+    // Double-clicking the text card edits it in place.
+    let text_index = app.state().board_cards.len() - 1;
+    let card_key = format!("board-card-{text_index}");
+    app.click(&card_key);
+    app.click(&card_key);
+    assert!(
+        app.state().board_text_edit.is_some(),
+        "double-clicking a text card opens its editor"
+    );
+    app.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    assert!(app.state().board_text_edit.is_none());
+
+    // Lines, arrows and freehand strokes keep their points.
+    app.click("board-tool-line");
+    app.drag((cx - 330.0, cy + 80.0), (cx - 210.0, cy + 140.0));
+    let card = app.state().board_cards.last().expect("line");
+    assert_eq!(card.kind, state::BoardKind::Line);
+    assert_eq!(card.points.len(), 2);
+
+    app.click("board-tool-arrow");
+    app.drag((cx - 330.0, cy + 190.0), (cx - 210.0, cy + 250.0));
+    let card = app.state().board_cards.last().expect("arrow");
+    assert_eq!(card.kind, state::BoardKind::Arrow);
+    assert_eq!(card.points.len(), 2);
+
+    app.click("board-tool-draw");
+    app.drag((cx - 330.0, cy - 60.0), (cx - 210.0, cy + 10.0));
+    let card = app.state().board_cards.last().expect("draw");
+    assert_eq!(card.kind, state::BoardKind::Draw);
+    assert!(card.points.len() > 2, "freehand keeps every sampled point");
+
+    // The hand tool pans the canvas.
+    app.click("board-hand");
+    let pan = app.state().board_pan;
+    app.drag((cx - 40.0, cy - 30.0), (cx + 35.0, cy + 25.0));
+    assert_ne!(app.state().board_pan, pan, "the hand tool pans");
+
+    // Space + drag pans even when the select tool is active.
+    app.click("board-select");
+    let pan = app.state().board_pan;
+    app.key_down(Key::Text(" ".into()));
+    assert!(app.state().board_space);
+    app.drag((cx - 90.0, cy + 40.0), (cx - 20.0, cy + 100.0));
+    app.key_up(Key::Text(" ".into()));
+    assert!(!app.state().board_space);
+    assert_ne!(app.state().board_pan, pan, "space + drag pans");
 }
 
 #[test]

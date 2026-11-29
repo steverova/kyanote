@@ -173,6 +173,10 @@ pub enum BoardKind {
     Rect,
     Ellipse,
     Diamond,
+    Text,
+    Draw,
+    Line,
+    Arrow,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -183,7 +187,15 @@ pub enum BoardTool {
     Rect,
     Ellipse,
     Diamond,
+    Text,
+    Draw,
+    Line,
+    Arrow,
     Eraser,
+}
+
+fn default_text_size() -> f32 {
+    18.0
 }
 
 fn default_stroke() -> f32 {
@@ -209,6 +221,11 @@ pub struct BoardCard {
     #[serde(default = "default_opacity")]
     pub opacity: f32,
     pub label: String,
+    /// Normalized (0..1) points for lines, arrows and freehand strokes.
+    #[serde(default)]
+    pub points: Vec<[f32; 2]>,
+    #[serde(default = "default_text_size")]
+    pub text_size: f32,
 }
 
 pub struct SplitPreview {
@@ -311,6 +328,11 @@ pub struct State {
     pub board_zoom: f32,
     pub board_draft: Option<BoardCard>,
     pub board_resize: Option<(usize, u8, f32, f32, f32, f32)>,
+    pub board_space: bool,
+    pub board_stroke: Option<Vec<[f32; 2]>>,
+    pub board_text_edit: Option<(usize, TextEdit)>,
+    pub board_drag_moved: bool,
+    pub board_resize_moved: bool,
     pub board_history: Vec<Vec<BoardCard>>,
     pub board_future: Vec<Vec<BoardCard>>,
     pub frontmatter_range: Option<(usize, usize)>,
@@ -483,6 +505,8 @@ pub fn init() -> State {
                 stroke: 2.0,
                 opacity: 1.0,
                 label: "Idea".into(),
+                points: Vec::new(),
+                text_size: 18.0,
             },
             BoardCard {
                 x: 280.0,
@@ -495,6 +519,8 @@ pub fn init() -> State {
                 stroke: 2.0,
                 opacity: 1.0,
                 label: "Tarea".into(),
+                points: Vec::new(),
+                text_size: 18.0,
             },
         ],
         board_drag: None,
@@ -507,6 +533,11 @@ pub fn init() -> State {
         board_zoom: 1.0,
         board_draft: None,
         board_resize: None,
+        board_space: false,
+        board_stroke: None,
+        board_text_edit: None,
+        board_drag_moved: false,
+        board_resize_moved: false,
         board_history: Vec::new(),
         board_future: Vec::new(),
         history_back: Vec::new(),
@@ -619,9 +650,20 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     if s.board_open {
+        if s.board_text_edit.is_some() {
+            if ev.key == Key::Escape {
+                s.commit_board_text();
+                return true;
+            }
+            return false;
+        }
         if ev.key == Key::Escape {
             s.close_board();
             return true;
+        }
+        if ev.key == Key::Text(" ".into()) {
+            s.board_space = true;
+            return false;
         }
         if ev.key == Key::Delete || ev.key == Key::Backspace {
             s.delete_board_selected();
@@ -941,6 +983,11 @@ impl State {
         self.board_draft = None;
         self.board_drag = None;
         self.board_resize = None;
+        self.board_space = false;
+        self.board_stroke = None;
+        self.board_text_edit = None;
+        self.board_drag_moved = false;
+        self.board_resize_moved = false;
         self.board_history.clear();
         self.board_future.clear();
         self.board_pan = [0.0, 0.0];
@@ -953,12 +1000,17 @@ impl State {
     pub fn open_board(&mut self) {
         self.board_open = true;
         self.board_selected = None;
+        self.board_text_edit = None;
+        self.board_stroke = None;
         if let Some(path) = self.board_path() {
             self.io.send(Command::ReadBoard { path });
         }
     }
 
     pub fn close_board(&mut self) {
+        if self.board_text_edit.is_some() {
+            self.commit_board_text();
+        }
         if self.board_open {
             self.board_save();
         }
@@ -995,6 +1047,9 @@ impl State {
     }
 
     pub fn set_board_tool(&mut self, tool: BoardTool) {
+        if self.board_text_edit.is_some() && tool != BoardTool::Text {
+            self.commit_board_text();
+        }
         self.board_tool = tool;
         self.board_draft = None;
         if tool != BoardTool::Select {
@@ -1027,7 +1082,126 @@ impl State {
         self.board_save();
     }
 
+    pub fn add_board_text(&mut self, x: f32, y: f32) {
+        self.board_snapshot();
+        self.board_cards.push(BoardCard {
+            x,
+            y,
+            w: 240.0,
+            h: 64.0,
+            kind: BoardKind::Text,
+            color: self.board_color,
+            fill: None,
+            stroke: 2.0,
+            opacity: 1.0,
+            label: String::new(),
+            points: Vec::new(),
+            text_size: 18.0,
+        });
+        let index = self.board_cards.len() - 1;
+        self.board_selected = Some(index);
+        self.start_board_text(index);
+        self.board_save();
+    }
+
+    pub fn start_board_text(&mut self, index: usize) {
+        if self
+            .board_text_edit
+            .as_ref()
+            .is_some_and(|(edit_index, _)| *edit_index != index)
+        {
+            self.commit_board_text();
+        }
+        let Some(card) = self.board_cards.get(index) else {
+            return;
+        };
+        self.board_selected = Some(index);
+        self.board_text_edit = Some((index, TextEdit::new(card.label.clone())));
+    }
+
+    pub fn commit_board_text(&mut self) {
+        let Some((index, edit)) = self.board_text_edit.take() else {
+            return;
+        };
+        if let Some(card) = self.board_cards.get_mut(index) {
+            let label = edit.text.trim_end().to_string();
+            if card.kind == BoardKind::Text && label.trim().is_empty() {
+                self.board_cards.remove(index);
+                self.board_selected = None;
+            } else {
+                card.label = label;
+                self.board_selected = Some(index);
+            }
+        }
+        if self.board_tool == BoardTool::Text {
+            self.board_tool = BoardTool::Select;
+        }
+        self.board_save();
+    }
+
+    pub fn set_board_text_size(&mut self, size: f32) {
+        if let Some(selected) = self.board_selected {
+            self.board_snapshot();
+            if let Some(card) = self.board_cards.get_mut(selected) {
+                card.text_size = size;
+            }
+            self.board_save();
+        }
+    }
+
+    /// Turn an absolute path (line, arrow or freehand stroke) into a card whose points are
+    /// normalized so moving and resizing the card transforms the path with it.
+    pub fn board_commit_path(&mut self, points: Vec<[f32; 2]>, kind: BoardKind) {
+        if points.len() < 2 {
+            return;
+        }
+        let mut min_x = f32::INFINITY;
+        let mut min_y = f32::INFINITY;
+        let mut max_x = f32::NEG_INFINITY;
+        let mut max_y = f32::NEG_INFINITY;
+        for point in &points {
+            min_x = min_x.min(point[0]);
+            min_y = min_y.min(point[1]);
+            max_x = max_x.max(point[0]);
+            max_y = max_y.max(point[1]);
+        }
+        let pad = 8.0;
+        let x = min_x - pad;
+        let y = min_y - pad;
+        let w = (max_x - min_x + pad * 2.0).max(1.0);
+        let h = (max_y - min_y + pad * 2.0).max(1.0);
+        let normalized = points
+            .iter()
+            .map(|point| {
+                [
+                    ((point[0] - x) / w).clamp(0.0, 1.0),
+                    ((point[1] - y) / h).clamp(0.0, 1.0),
+                ]
+            })
+            .collect();
+        self.board_snapshot();
+        self.board_cards.push(BoardCard {
+            x,
+            y,
+            w,
+            h,
+            kind,
+            color: self.board_color,
+            fill: None,
+            stroke: 2.0,
+            opacity: 1.0,
+            label: String::new(),
+            points: normalized,
+            text_size: 18.0,
+        });
+        self.board_selected = Some(self.board_cards.len() - 1);
+        self.board_save();
+    }
+
     pub fn delete_board_selected(&mut self) {
+        if self.board_text_edit.is_some() {
+            self.commit_board_text();
+        }
         let Some(index) = self.board_selected.take() else {
             return;
         };
@@ -1081,6 +1255,9 @@ impl State {
     }
 
     pub fn duplicate_board_selected(&mut self) {
+        if self.board_text_edit.is_some() {
+            self.commit_board_text();
+        }
         let Some(selected) = self.board_selected else {
             return;
         };
@@ -1096,6 +1273,9 @@ impl State {
     }
 
     pub fn board_layer(&mut self, up: bool) {
+        if self.board_text_edit.is_some() {
+            self.commit_board_text();
+        }
         let Some(selected) = self.board_selected else {
             return;
         };
@@ -1121,6 +1301,9 @@ impl State {
     }
 
     pub fn board_undo(&mut self) {
+        if self.board_text_edit.is_some() {
+            self.commit_board_text();
+        }
         if let Some(previous) = self.board_history.pop() {
             self.board_future
                 .push(std::mem::replace(&mut self.board_cards, previous));
@@ -3158,6 +3341,73 @@ fn board_scene(s: &mut State) {
     demo(s);
     s.board_enabled = true;
     s.board_open = true;
+    s.board_cards.extend([
+        BoardCard {
+            x: 56.0,
+            y: 206.0,
+            w: 300.0,
+            h: 40.0,
+            kind: BoardKind::Text,
+            color: 3,
+            fill: None,
+            stroke: 2.0,
+            opacity: 1.0,
+            label: "Ideas del proyecto".into(),
+            points: Vec::new(),
+            text_size: 24.0,
+        },
+        BoardCard {
+            x: 56.0,
+            y: 276.0,
+            w: 300.0,
+            h: 56.0,
+            kind: BoardKind::Line,
+            color: 1,
+            fill: None,
+            stroke: 2.0,
+            opacity: 1.0,
+            label: String::new(),
+            points: vec![[0.02, 0.15], [0.98, 0.85]],
+            text_size: 18.0,
+        },
+        BoardCard {
+            x: 56.0,
+            y: 364.0,
+            w: 300.0,
+            h: 76.0,
+            kind: BoardKind::Arrow,
+            color: 2,
+            fill: None,
+            stroke: 2.0,
+            opacity: 1.0,
+            label: String::new(),
+            points: vec![[0.02, 0.2], [0.98, 0.8]],
+            text_size: 18.0,
+        },
+        BoardCard {
+            x: 404.0,
+            y: 206.0,
+            w: 250.0,
+            h: 170.0,
+            kind: BoardKind::Draw,
+            color: 4,
+            fill: None,
+            stroke: 2.0,
+            opacity: 1.0,
+            label: String::new(),
+            points: vec![
+                [0.05, 0.55],
+                [0.2, 0.25],
+                [0.35, 0.7],
+                [0.5, 0.2],
+                [0.65, 0.6],
+                [0.8, 0.35],
+                [0.95, 0.75],
+            ],
+            text_size: 18.0,
+        },
+    ]);
+    s.board_selected = Some(5);
 }
 
 fn vault_menu_scene(s: &mut State) {

@@ -1,7 +1,10 @@
 //! Native board: tools, infinite grid, drag-created shapes, selection, properties and pan/zoom.
 
 use rune::tok::type_;
-use rune::{Color, El, Icon, LineCap, Phase, Shape, canvas_with, col, el, icon, row, text};
+use rune::{
+    Color, Cursor, El, Icon, Key, KeyEvent, LineCap, Phase, Shape, TextStyle, Tx, canvas_with, col,
+    el, icon, row, text, text_input,
+};
 
 use crate::icons;
 use crate::motion::MicroMotion;
@@ -44,7 +47,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         .offset(s.board_pan[0], s.board_pan[1])
         .scale(s.board_zoom)
         .origin(0.0, 0.0)
-        .on_drag(|s: &mut State, d: &mut rune::Drag, _| canvas_drag(s, d))
+        .on_drag(|s: &mut State, d: &mut rune::Drag, tx: &mut Tx| canvas_drag(s, d, tx))
         .child(grid);
 
     for (index, card) in s.board_cards.iter().enumerate() {
@@ -53,8 +56,19 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
     if let Some(draft) = &s.board_draft {
         content = content.child(draft_element(p, dark, draft, t.board_hint));
     }
+    if let Some(points) = &s.board_stroke {
+        let points = points.clone();
+        let color = accent(s.board_color.min(ACCENT_COUNT - 1), dark);
+        let arrow = s.board_tool == BoardTool::Arrow;
+        content = content.child(
+            canvas_with(move |_, _| path_shape(&points, arrow, color, 2.0))
+                .absolute(0.0, 0.0)
+                .size(WORLD, WORLD),
+        );
+    }
 
     if s.board_tool == BoardTool::Select
+        && !s.board_space
         && let Some(index) = s.board_selected
         && let Some(card) = s.board_cards.get(index)
     {
@@ -71,13 +85,23 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                     .radius(2.0)
                     .fill(p.text)
                     .border(2.0, p.accent)
-                    .on_drag_start(move |s: &mut State, _| {
-                        s.board_snapshot();
-                        if let Some(card) = s.board_cards.get(index) {
-                            s.board_resize = Some((index, corner, card.x, card.y, card.w, card.h));
-                        }
+                    .cursor(if corner == 0 || corner == 3 {
+                        Cursor::ResizeNwse
+                    } else {
+                        Cursor::ResizeNesw
                     })
                     .on_drag(move |s: &mut State, d: &mut rune::Drag, _| {
+                        if d.phase == Phase::Down {
+                            s.board_resize_moved = false;
+                            if let Some(card) = s.board_cards.get(index) {
+                                s.board_resize =
+                                    Some((index, corner, card.x, card.y, card.w, card.h));
+                            }
+                        }
+                        if d.phase == Phase::Move && !s.board_resize_moved {
+                            s.board_snapshot();
+                            s.board_resize_moved = true;
+                        }
                         if let Some((idx, c, ox, oy, ow, oh)) = s.board_resize
                             && idx == index
                             && let Some(card) = s.board_cards.get_mut(index)
@@ -99,6 +123,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                         }
                         if d.phase == Phase::Up {
                             s.board_resize = None;
+                            s.board_resize_moved = false;
                             s.board_save();
                         }
                     }),
@@ -112,6 +137,19 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         .grow(1.0)
         .min_h(0.0)
         .clip_rounded(0.0)
+        .cursor(if s.board_space || s.board_tool == BoardTool::Hand {
+            if s.board_pan_start.is_some() {
+                Cursor::Grabbing
+            } else {
+                Cursor::Grab
+            }
+        } else if s.board_tool == BoardTool::Text {
+            Cursor::Text
+        } else if s.board_tool == BoardTool::Select {
+            Cursor::Default
+        } else {
+            Cursor::Crosshair
+        })
         .on_wheel(|s: &mut State, e: rune::WheelEvent, _| {
             if e.mods.cmd || e.mods.ctrl {
                 s.board_zoom_by(if e.dy > 0.0 { 0.9 } else { 1.1 });
@@ -245,6 +283,39 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
             p,
             BoardTool::Diamond,
         ))
+        .child(separator(p))
+        .child(tool(
+            s,
+            "board-tool-text",
+            &icons::TEXT,
+            t.text_tool,
+            p,
+            BoardTool::Text,
+        ))
+        .child(tool(
+            s,
+            "board-tool-draw",
+            &icons::DRAW,
+            t.draw_tool,
+            p,
+            BoardTool::Draw,
+        ))
+        .child(tool(
+            s,
+            "board-tool-line",
+            &icons::LINE,
+            t.line_tool,
+            p,
+            BoardTool::Line,
+        ))
+        .child(tool(
+            s,
+            "board-tool-arrow",
+            &icons::ARROW,
+            t.arrow_tool,
+            p,
+            BoardTool::Arrow,
+        ))
         .child(tool(
             s,
             "board-eraser",
@@ -279,9 +350,9 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         .child(viewport)
 }
 
-fn canvas_drag(s: &mut State, d: &mut rune::Drag) {
-    match s.board_tool {
-        BoardTool::Hand => match d.phase {
+fn canvas_drag(s: &mut State, d: &mut rune::Drag, tx: &mut Tx) {
+    if s.board_space || s.board_tool == BoardTool::Hand {
+        match d.phase {
             Phase::Down => s.board_pan_start = Some(s.board_pan),
             Phase::Move => {
                 if let Some(start) = s.board_pan_start {
@@ -289,13 +360,69 @@ fn canvas_drag(s: &mut State, d: &mut rune::Drag) {
                 }
             }
             Phase::Up => s.board_pan_start = None,
-        },
+        }
+        return;
+    }
+    match s.board_tool {
         BoardTool::Select => {
             if d.phase == Phase::Down {
+                if s.board_text_edit.is_some() {
+                    s.commit_board_text();
+                }
                 s.board_selected = None;
             }
         }
         BoardTool::Eraser => {}
+        BoardTool::Text => {
+            if d.phase == Phase::Down {
+                s.add_board_text(d.start_x, d.start_y);
+                tx.focus_when_shown("board-text-input", false);
+            }
+        }
+        BoardTool::Draw | BoardTool::Line | BoardTool::Arrow => {
+            let kind = match s.board_tool {
+                BoardTool::Draw => BoardKind::Draw,
+                BoardTool::Line => BoardKind::Line,
+                _ => BoardKind::Arrow,
+            };
+            match d.phase {
+                Phase::Down => {
+                    s.board_stroke = Some(vec![[d.start_x, d.start_y]]);
+                }
+                Phase::Move => {
+                    if let Some(points) = &mut s.board_stroke {
+                        if matches!(s.board_tool, BoardTool::Line | BoardTool::Arrow) {
+                            if points.len() < 2 {
+                                points.push([d.x, d.y]);
+                            } else {
+                                points[1] = [d.x, d.y];
+                            }
+                        } else if points
+                            .last()
+                            .is_none_or(|p| (p[0] - d.x).abs() + (p[1] - d.y).abs() > 1.5)
+                        {
+                            points.push([d.x, d.y]);
+                        }
+                    }
+                }
+                Phase::Up => {
+                    let mut points = s.board_stroke.take().unwrap_or_default();
+                    if matches!(s.board_tool, BoardTool::Line | BoardTool::Arrow) {
+                        if points.len() < 2 {
+                            points.push([d.x, d.y]);
+                        } else {
+                            points[1] = [d.x, d.y];
+                        }
+                    } else if points
+                        .last()
+                        .is_none_or(|p| (p[0] - d.x).abs() + (p[1] - d.y).abs() > 1.5)
+                    {
+                        points.push([d.x, d.y]);
+                    }
+                    s.board_commit_path(points, kind);
+                }
+            }
+        }
         tool => {
             let kind = match tool {
                 BoardTool::Card => BoardKind::Card,
@@ -321,6 +448,8 @@ fn canvas_drag(s: &mut State, d: &mut rune::Drag) {
                     stroke: 2.0,
                     opacity: 1.0,
                     label,
+                    points: Vec::new(),
+                    text_size: 18.0,
                 });
             }
             if d.phase == Phase::Move
@@ -340,6 +469,10 @@ fn canvas_drag(s: &mut State, d: &mut rune::Drag) {
 
 fn element(s: &State, p: &Palette, dark: bool, index: usize, card: &BoardCard) -> El {
     let selected = s.board_selected == Some(index);
+    let editing = s
+        .board_text_edit
+        .as_ref()
+        .is_some_and(|(edit_index, _)| *edit_index == index);
     let mut el = el()
         .key(format!("board-card-{index}"))
         .absolute(card.x, card.y)
@@ -349,17 +482,30 @@ fn element(s: &State, p: &Palette, dark: bool, index: usize, card: &BoardCard) -
         el = el.border(2.0, p.text);
     }
     match s.board_tool {
-        BoardTool::Select => {
+        BoardTool::Select if !s.board_space && !editing => {
             el = el
-                .on_press(move |s: &mut State| s.board_selected = Some(index))
-                .on_drag_start(move |s: &mut State, _| {
-                    s.board_selected = Some(index);
-                    s.board_snapshot();
-                    if let Some(card) = s.board_cards.get(index) {
-                        s.board_drag = Some((index, card.x, card.y));
+                .cursor(Cursor::Move)
+                .on_press(move |s: &mut State| {
+                    if s.board_text_edit.is_some() {
+                        s.commit_board_text();
                     }
+                    s.board_selected = Some(index);
                 })
                 .on_drag(move |s: &mut State, d: &mut rune::Drag, _| {
+                    if d.phase == Phase::Down {
+                        if s.board_text_edit.is_some() {
+                            s.commit_board_text();
+                        }
+                        s.board_selected = Some(index);
+                        s.board_drag_moved = false;
+                        if let Some(card) = s.board_cards.get(index) {
+                            s.board_drag = Some((index, card.x, card.y));
+                        }
+                    }
+                    if d.phase == Phase::Move && !s.board_drag_moved {
+                        s.board_snapshot();
+                        s.board_drag_moved = true;
+                    }
                     if let Some((drag, ox, oy)) = s.board_drag
                         && drag == index
                         && let Some(card) = s.board_cards.get_mut(index)
@@ -369,10 +515,18 @@ fn element(s: &State, p: &Palette, dark: bool, index: usize, card: &BoardCard) -
                     }
                     if d.phase == Phase::Up {
                         s.board_drag = None;
+                        s.board_drag_moved = false;
                         s.board_save();
                     }
                 })
                 .micro_press();
+            if matches!(card.kind, BoardKind::Card | BoardKind::Text) {
+                el = el.on_double_press_tx(move |s: &mut State, tx: &mut Tx| {
+                    s.board_snapshot();
+                    s.start_board_text(index);
+                    tx.focus_when_shown("board-text-input", false);
+                });
+            }
         }
         BoardTool::Eraser => {
             el = el.on_press(move |s: &mut State| {
@@ -382,7 +536,35 @@ fn element(s: &State, p: &Palette, dark: bool, index: usize, card: &BoardCard) -
         }
         _ => {}
     }
-    el.child(body(card, p, dark))
+    if editing {
+        let text_edit = &s.board_text_edit.as_ref().expect("edited board text").1;
+        let field = text_input(
+            text_edit,
+            TextStyle::new(card.text_size, 400.0).lh(card.text_size * 1.35),
+        )
+        .key("board-text-input")
+        .label(s.t().text_tool)
+        .autofocus()
+        .single_line()
+        .w_full()
+        .h_full()
+        .padding(4.0)
+        .color(p.text)
+        .caret(p.accent, p.accent.alpha(0.24))
+        .on_edit(|s: &mut State| &mut s.board_text_edit.as_mut().expect("edited board text").1)
+        .on_submit(|s: &mut State, _: &mut Tx| s.commit_board_text())
+        .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+            if ev.key == Key::Escape {
+                s.commit_board_text();
+                true
+            } else {
+                false
+            }
+        });
+        el.child(field)
+    } else {
+        el.child(body(card, p, dark))
+    }
 }
 
 fn draft_element(p: &Palette, dark: bool, draft: &BoardCard, hint: &str) -> El {
@@ -432,7 +614,54 @@ fn body_with_hint(card: &BoardCard, p: &Palette, dark: bool, hint: &str) -> El {
             .border(card.stroke, stroke),
         BoardKind::Ellipse => shape(card, dark, ShapeKind::Ellipse),
         BoardKind::Diamond => shape(card, dark, ShapeKind::Diamond),
+        BoardKind::Text => el().w_full().h_full().padding(4.0).child(
+            text(card.label.clone())
+                .font(TextStyle::new(card.text_size, 400.0).lh(card.text_size * 1.35))
+                .color(p.text)
+                .wrap(),
+        ),
+        BoardKind::Line | BoardKind::Arrow | BoardKind::Draw => path_body(card, dark),
     }
+}
+
+fn path_body(card: &BoardCard, dark: bool) -> El {
+    let w = card.w;
+    let h = card.h;
+    let points = card.points.clone();
+    let arrow = card.kind == BoardKind::Arrow;
+    let width = card.stroke;
+    let color = accent(card.color.min(ACCENT_COUNT - 1), dark);
+    canvas_with(move |_, _| {
+        let scaled: Vec<[f32; 2]> = points.iter().map(|p| [p[0] * w, p[1] * h]).collect();
+        path_shape(&scaled, arrow, color, width)
+    })
+    .w_full()
+    .h_full()
+}
+
+fn path_shape(points: &[[f32; 2]], arrow: bool, color: Color, width: f32) -> Shape {
+    let mut shape = Shape::new();
+    if points.len() < 2 {
+        return shape;
+    }
+    shape = shape.stroke_with(points.to_vec(), false, width, LineCap::Round, color);
+    if arrow {
+        let p1 = points[points.len() - 1];
+        let p0 = points[points.len() - 2];
+        let angle = (p1[1] - p0[1]).atan2(p1[0] - p0[0]);
+        let size = (width * 4.5).max(10.0);
+        for delta in [0.55f32, -0.55] {
+            let a = angle + std::f32::consts::PI + delta;
+            shape = shape.line(
+                p1,
+                [p1[0] + size * a.cos(), p1[1] + size * a.sin()],
+                width,
+                LineCap::Round,
+                color,
+            );
+        }
+    }
+    shape
 }
 
 #[derive(Clone, Copy)]
@@ -499,7 +728,26 @@ fn properties(s: &State, p: &Palette, dark: bool, card: &BoardCard, _index: usiz
                 .child(chip(p, "4", card.stroke >= 3.0, |s| {
                     s.set_board_stroke_width(4.0)
                 })),
-        )
+        );
+    if card.kind == BoardKind::Text {
+        panel = panel.child(label(p, s.t().text_size)).child(
+            row()
+                .gap(4.0)
+                .child(chip(p, "14", card.text_size < 16.0, |s| {
+                    s.set_board_text_size(14.0)
+                }))
+                .child(chip(
+                    p,
+                    "18",
+                    card.text_size >= 16.0 && card.text_size < 21.0,
+                    |s| s.set_board_text_size(18.0),
+                ))
+                .child(chip(p, "24", card.text_size >= 21.0, |s| {
+                    s.set_board_text_size(24.0)
+                })),
+        );
+    }
+    panel = panel
         .child(label(p, s.t().opacity))
         .child(
             row()

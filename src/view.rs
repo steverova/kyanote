@@ -1,6 +1,6 @@
 //! View root for Kyanote.
 
-use rune::{Color, Cx, El, Titlebar, col};
+use rune::{Color, Cx, El, Key, Titlebar, col};
 
 use crate::state::State;
 use crate::theme::palette;
@@ -23,7 +23,18 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         ui::welcome::view(s, &p, cx)
     };
 
-    let mut root = col().key("app").w_full().h_full().fill(p.bg).child(screen);
+    let mut root = col()
+        .key("app")
+        .w_full()
+        .h_full()
+        .fill(p.bg)
+        .on_key_up(|s: &mut State, ev, _| {
+            if ev.key == Key::Text(" ".into()) {
+                s.board_space = false;
+            }
+            false
+        })
+        .child(screen);
 
     if s.switcher.is_some() {
         root = root.child(ui::switcher::overlay(s, &p));
