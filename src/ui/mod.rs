@@ -48,7 +48,7 @@ pub fn workspace(s: &State, p: &Palette, dark: bool, cx: &mut Cx<State>) -> El {
                 .unwrap_or(path)
                 .trim_end_matches(".md")
         })
-        .unwrap_or("Kyanote");
+        .unwrap_or("Kyanote Dev");
 
     let top = row()
         .key("topbar")
@@ -75,7 +75,7 @@ pub fn workspace(s: &State, p: &Palette, dark: bool, cx: &mut Cx<State>) -> El {
             |s: &mut State, _| s.toggle_sidebar(),
         ))
         .child(
-            text("Kyanote")
+            text("Kyanote Dev")
                 .key("brand")
                 .font(type_::TITLE)
                 .color(p.accent),

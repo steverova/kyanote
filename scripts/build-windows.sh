@@ -13,5 +13,5 @@ rustup target add x86_64-pc-windows-msvc
 
 cargo xwin build --release --target x86_64-pc-windows-msvc
 mkdir -p dist
-cp target/x86_64-pc-windows-msvc/release/note-app.exe dist/Kyanote.exe
-echo "Built dist/Kyanote.exe"
+cp target/x86_64-pc-windows-msvc/release/note-app.exe dist/Kyanote-Dev.exe
+echo "Built dist/Kyanote-Dev.exe"

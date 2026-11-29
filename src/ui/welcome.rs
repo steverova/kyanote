@@ -11,7 +11,7 @@ use crate::motion::MicroMotion;
 use crate::state::{State, Status};
 use crate::theme::Palette;
 
-const CRYSTAL: &[u8] = include_bytes!("../../assets/kyanote-crystal.png");
+const CRYSTAL: &[u8] = include_bytes!("../../assets/kyanote-dev-logo.png");
 
 fn logo(s: &State, p: &Palette) -> El {
     let inner = match &s.image_cache {
@@ -52,7 +52,7 @@ pub fn view(s: &State, p: &Palette, cx: &mut Cx<State>) -> El {
         .fill(p.bg)
         .window_drag()
         .micro_chrome()
-        .child(text("Kyanote").font(type_::TITLE).color(p.accent))
+        .child(text("Kyanote Dev").font(type_::TITLE).color(p.accent))
         .child(spacer());
     if inside {
         titlebar = titlebar.child(super::window_controls(maximized, p, t));
@@ -144,7 +144,7 @@ pub fn view(s: &State, p: &Palette, cx: &mut Cx<State>) -> El {
                                     col()
                                         .gap(0.0)
                                         .child(
-                                            text("Kyanote")
+                                            text("Kyanote Dev")
                                                 .font(TextStyle::new(26.0, 650.0))
                                                 .color(p.text),
                                         )

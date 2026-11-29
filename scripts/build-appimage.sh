@@ -5,9 +5,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-NAME="Kyanote"
-APP_ID="dev.kyanote.app"
-OUT="dist/${NAME}-x86_64.AppImage"
+NAME="Kyanote Dev"
+APP_ID="dev.kyanote.app.dev"
+OUT="dist/Kyanote-Dev-x86_64.AppImage"
 APP="target/appimage"
 APPDIR="$APP/AppDir"
 
@@ -20,25 +20,25 @@ mkdir -p \
   "$APPDIR/usr/share/icons/hicolor/512x512/apps" \
   "$APPDIR/usr/share/icons/hicolor/1024x1024/apps"
 
-install -m755 target/release/note-app "$APPDIR/usr/bin/kyanote"
-install -m644 packaging/linux/dev.kyanote.app.desktop "$APPDIR/usr/share/applications/"
-install -m644 packaging/linux/dev.kyanote.app.desktop "$APPDIR/"
-install -m644 assets/kyanote-crystal-icon.png "$APPDIR/usr/share/icons/hicolor/1024x1024/apps/kyanote.png"
+install -m755 target/release/note-app "$APPDIR/usr/bin/kyanote-dev"
+install -m644 packaging/linux/dev.kyanote.app.dev.desktop "$APPDIR/usr/share/applications/"
+install -m644 packaging/linux/dev.kyanote.app.dev.desktop "$APPDIR/"
+install -m644 assets/kyanote-dev-icon.png "$APPDIR/usr/share/icons/hicolor/1024x1024/apps/kyanote-dev.png"
 
 MAGICK="$(command -v magick || command -v convert || true)"
 if [ -n "$MAGICK" ]; then
-  "$MAGICK" assets/kyanote-crystal-icon.png -resize 256x256 "$APPDIR/usr/share/icons/hicolor/256x256/apps/kyanote.png"
-  "$MAGICK" assets/kyanote-crystal-icon.png -resize 512x512 "$APPDIR/usr/share/icons/hicolor/512x512/apps/kyanote.png"
+  "$MAGICK" assets/kyanote-dev-icon.png -resize 256x256 "$APPDIR/usr/share/icons/hicolor/256x256/apps/kyanote-dev.png"
+  "$MAGICK" assets/kyanote-dev-icon.png -resize 512x512 "$APPDIR/usr/share/icons/hicolor/512x512/apps/kyanote-dev.png"
 else
-  cp assets/kyanote-crystal-icon.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/kyanote.png"
-  cp assets/kyanote-crystal-icon.png "$APPDIR/usr/share/icons/hicolor/512x512/apps/kyanote.png"
+  cp assets/kyanote-dev-icon.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/kyanote-dev.png"
+  cp assets/kyanote-dev-icon.png "$APPDIR/usr/share/icons/hicolor/512x512/apps/kyanote-dev.png"
 fi
-cp "$APPDIR/usr/share/icons/hicolor/256x256/apps/kyanote.png" "$APPDIR/kyanote.png"
+cp "$APPDIR/usr/share/icons/hicolor/256x256/apps/kyanote-dev.png" "$APPDIR/kyanote-dev.png"
 
 cat > "$APPDIR/AppRun" <<'APPRUN'
 #!/bin/sh
 HERE="$(dirname "$(readlink -f "$0")")"
-exec "$HERE/usr/bin/kyanote" "$@"
+exec "$HERE/usr/bin/kyanote-dev" "$@"
 APPRUN
 chmod +x "$APPDIR/AppRun"
 

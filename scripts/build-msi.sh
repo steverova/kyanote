@@ -6,7 +6,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-OUT="dist/Kyanote-${VERSION}-x64.msi"
+OUT="dist/Kyanote-Dev-${VERSION}-x64.msi"
+# MSI only accepts numeric product versions; strip -dev.1/-beta.1 for the package metadata.
+MSI_VERSION="${VERSION%%-*}"
 
 WIXL="${WIXL:-}"
 if [ -z "$WIXL" ]; then
@@ -21,7 +23,7 @@ if [ -z "$WIXL" ]; then
   fi
 fi
 
-if [ ! -f dist/Kyanote.exe ]; then
+if [ ! -f dist/Kyanote-Dev.exe ]; then
   ./scripts/build-windows.sh
 fi
 
@@ -29,6 +31,6 @@ mkdir -p dist
 # wixl extracts <Icon SourceFile> into ./Icon; keep the tree clean even when it fails.
 cleanup() { rm -rf "$ROOT/Icon"; }
 trap cleanup EXIT
-"$WIXL" -a x64 -D "Version=$VERSION" -o "$OUT" packaging/windows/kyanote.wxs
+"$WIXL" -a x64 -D "Version=$MSI_VERSION" -o "$OUT" packaging/windows/kyanote.wxs
 cleanup
 echo "Built $OUT"
