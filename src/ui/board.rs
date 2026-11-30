@@ -2,8 +2,8 @@
 
 use crate::ui::type_;
 use rune::{
-    Align, Color, Cursor, El, Icon, Key, KeyEvent, LineCap, Phase, ScrollSpec, Shape, TextStyle,
-    Tx, canvas_with, col, el, icon, row, text, text_input,
+    Align, Color, Cursor, El, Family, Icon, Key, KeyEvent, LineCap, Phase, ScrollSpec, Shape,
+    TextStyle, Tx, canvas_with, col, el, icon, row, text, text_input,
 };
 
 use crate::icons;
@@ -587,6 +587,7 @@ fn canvas_drag(s: &mut State, d: &mut rune::Drag, tx: &mut Tx) {
                     label,
                     points: Vec::new(),
                     text_size: 18.0,
+                    font: 0,
                     stroke_style: s.board_style,
                     round: s.board_round,
                     align: 0,
@@ -705,12 +706,13 @@ fn element(s: &State, p: &Palette, dark: bool, index: usize, card: &BoardCard) -
         let text_edit = &s.board_text_edit.as_ref().expect("edited board text").1;
         let field = text_input(
             text_edit,
-            TextStyle::new(card.text_size, 400.0).lh(card.text_size * 1.35),
+            TextStyle::new(card.text_size, 400.0)
+                .lh(card.text_size * 1.35)
+                .family(board_family(card.font)),
         )
         .key("board-text-input")
         .label(s.t().text_tool)
         .autofocus()
-        .single_line()
         .w_full()
         .h_full()
         .padding(4.0)
@@ -718,7 +720,7 @@ fn element(s: &State, p: &Palette, dark: bool, index: usize, card: &BoardCard) -
         .align(text_align(card.align))
         .caret(p.accent, p.accent.alpha(0.24))
         .on_edit(|s: &mut State| &mut s.board_text_edit.as_mut().expect("edited board text").1)
-        .on_submit(|s: &mut State, _: &mut Tx| s.commit_board_text())
+        .on_focus_lost(|s: &mut State, _: &mut Tx| s.commit_board_text())
         .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
             if ev.key == Key::Escape {
                 s.commit_board_text();
@@ -800,7 +802,11 @@ fn body_with_hint(card: &BoardCard, p: &Palette, dark: bool, hint: &str) -> El {
         BoardKind::Diamond => shape(card, dark, ShapeKind::Diamond),
         BoardKind::Text => el().w_full().h_full().padding(4.0).child(
             text(card.label.clone())
-                .font(TextStyle::new(card.text_size, 400.0).lh(card.text_size * 1.35))
+                .font(
+                    TextStyle::new(card.text_size, 400.0)
+                        .lh(card.text_size * 1.35)
+                        .family(board_family(card.font)),
+                )
                 .color(p.text)
                 .align(text_align(card.align))
                 .wrap(),
@@ -814,6 +820,14 @@ fn text_align(align: u8) -> Align {
         1 => Align::Center,
         2 => Align::End,
         _ => Align::Start,
+    }
+}
+
+fn board_family(font: u8) -> Family {
+    match font {
+        1 => Family::Mono,
+        2 => Family::Named("serif"),
+        _ => Family::Sans,
     }
 }
 
@@ -1144,6 +1158,14 @@ fn properties(s: &State, p: &Palette, dark: bool, card: &BoardCard, _index: usiz
                     .child(chip(p, "XL", card.text_size >= 28.0, |s| {
                         s.set_board_text_size(32.0)
                     })),
+            )
+            .child(label(p, "Font"))
+            .child(
+                row()
+                    .gap(4.0)
+                    .child(chip(p, "Sans", card.font == 0, |s| s.set_board_font(0)))
+                    .child(chip(p, "Mono", card.font == 1, |s| s.set_board_font(1)))
+                    .child(chip(p, "Serif", card.font == 2, |s| s.set_board_font(2))),
             )
             .child(label(p, "Align"))
             .child(

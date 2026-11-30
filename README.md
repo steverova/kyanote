@@ -207,8 +207,9 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
   ellipses, lines, arrows, free drawing, panning, zooming, colors, opacity, and selection handles.
   The grid is infinite (it redraws around any pan), arrows snap to four anchors per shape and
   follow it when it moves, and a palette button opens stroke/background/width/style defaults that
-  new shapes inherit.
-  Enable it in Settings.
+  new shapes inherit. Freehand strokes and connectors stay unselected while their tool is active,
+  so you can keep drawing; switch to Select to box and move one. Text cards support multiple lines
+  and Sans/Mono/Serif families. Enable it in Settings.
 
 ### Appearance and platform
 

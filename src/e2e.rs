@@ -1333,7 +1333,7 @@ fn e2e_board_moves_resizes_draws_and_pans() {
     assert!(app.state().board_text_edit.is_some(), "text editing starts");
     app.type_text("Hola board");
     app.key(KeyEvent {
-        key: Key::Enter,
+        key: Key::Escape,
         mods: Mods::default(),
     });
     assert!(app.state().board_text_edit.is_none());
@@ -1490,6 +1490,10 @@ fn e2e_board_excalidraw_shortcuts_selection_and_points() {
     app.type_text("l");
     app.drag((cx - 300.0, cy - 180.0), (cx - 180.0, cy - 120.0));
     let line_index = app.state().board_cards.len() - 1;
+    app.type_text("v");
+    let line_key = app.card_key(line_index);
+    let (lx, ly) = app.rt().find(&line_key).expect("line card");
+    app.click_at(lx, ly);
     let before = app.state().board_cards[line_index].points.clone();
     let point_key = app.point_key(line_index, 1);
     let (px, py) = app.rt().find(&point_key).expect("line endpoint handle");

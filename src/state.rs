@@ -313,6 +313,9 @@ pub struct BoardCard {
     pub points: Vec<[f32; 2]>,
     #[serde(default = "default_text_size")]
     pub text_size: f32,
+    /// 0 sans, 1 mono, 2 serif.
+    #[serde(default)]
+    pub font: u8,
     /// 0 solid, 1 dashed, 2 dotted.
     #[serde(default)]
     pub stroke_style: u8,
@@ -466,6 +469,7 @@ pub struct State {
     pub board_color: usize,
     pub board_fill: Option<usize>,
     pub board_width: f32,
+    pub board_font: u8,
     pub board_style: u8,
     pub board_round: bool,
     pub board_start_head: u8,
@@ -701,6 +705,7 @@ pub fn init() -> State {
                 label: "Idea".into(),
                 points: Vec::new(),
                 text_size: 18.0,
+                font: 0,
                 stroke_style: 0,
                 round: true,
                 align: 0,
@@ -724,6 +729,7 @@ pub fn init() -> State {
                 label: "Tarea".into(),
                 points: Vec::new(),
                 text_size: 18.0,
+                font: 0,
                 stroke_style: 0,
                 round: true,
                 align: 0,
@@ -742,6 +748,7 @@ pub fn init() -> State {
         board_color: 0,
         board_fill: Some(0),
         board_width: 2.0,
+        board_font: 0,
         board_style: 0,
         board_round: true,
         board_start_head: 0,
@@ -1701,6 +1708,7 @@ impl State {
             label: String::new(),
             points: Vec::new(),
             text_size: 18.0,
+            font: self.board_font,
             stroke_style: self.board_style,
             round: self.board_round,
             align: 0,
@@ -1786,6 +1794,7 @@ impl State {
             label: String::new(),
             points: Vec::new(),
             text_size: 18.0,
+            font: 0,
             stroke_style: self.board_style,
             round: self.board_round,
             align: 0,
@@ -1864,6 +1873,21 @@ impl State {
         for index in indices {
             if let Some(card) = self.board_cards.get_mut(index) {
                 card.text_size = size;
+            }
+        }
+        self.board_save();
+    }
+
+    pub fn set_board_font(&mut self, font: u8) {
+        self.board_font = font.min(2);
+        let indices = self.board_selection_indices();
+        if indices.is_empty() {
+            return;
+        }
+        self.board_snapshot();
+        for index in indices {
+            if let Some(card) = self.board_cards.get_mut(index) {
+                card.font = font.min(2);
             }
         }
         self.board_save();
@@ -2182,6 +2206,7 @@ impl State {
             label: String::new(),
             points: normalized,
             text_size: 18.0,
+            font: 0,
             stroke_style: self.board_style,
             round: self.board_round,
             align: 0,
@@ -2193,10 +2218,9 @@ impl State {
             start_bind,
             end_bind,
         });
-        self.board_select_only(self.board_cards.len() - 1);
-        if !self.board_tool_lock {
-            self.board_tool = BoardTool::Select;
-        }
+        // Paths stay unselected and keep their tool active so a freehand stroke or a chain of
+        // connectors never turns into a movable box mid-drawing. Click with Select to move one.
+        self.board_clear_selection();
         self.board_save();
     }
 
@@ -5851,6 +5875,7 @@ fn open_demo_board(s: &mut State, title: &str) {
             label: title.into(),
             points: Vec::new(),
             text_size: 24.0,
+            font: 0,
             stroke_style: 0,
             round: true,
             align: 0,
@@ -5874,6 +5899,7 @@ fn open_demo_board(s: &mut State, title: &str) {
             label: String::new(),
             points: vec![[0.02, 0.15], [0.98, 0.85]],
             text_size: 18.0,
+            font: 0,
             stroke_style: 0,
             round: true,
             align: 0,
@@ -5897,6 +5923,7 @@ fn open_demo_board(s: &mut State, title: &str) {
             label: String::new(),
             points: vec![[0.02, 0.2], [0.98, 0.8]],
             text_size: 18.0,
+            font: 0,
             stroke_style: 0,
             round: true,
             align: 0,
@@ -5928,6 +5955,7 @@ fn open_demo_board(s: &mut State, title: &str) {
                 [0.95, 0.75],
             ],
             text_size: 18.0,
+            font: 0,
             stroke_style: 0,
             round: true,
             align: 0,
@@ -6579,6 +6607,21 @@ mod tests {
         assert_ne!(line.end_bind.unwrap().0, old_target);
         assert_eq!(line.start_bind.unwrap().0, copy_shape);
         assert_eq!(line.end_bind.unwrap().0, copy_target);
+    }
+
+    #[test]
+    fn free_draw_stays_active_and_unselected() {
+        let mut s = demo_state();
+        s.set_board_tool(BoardTool::Draw);
+        s.board_commit_path(
+            vec![[10.0, 10.0], [60.0, 40.0], [120.0, 80.0]],
+            BoardKind::Draw,
+        );
+        assert_eq!(s.board_tool, BoardTool::Draw, "the pencil keeps drawing");
+        assert!(s.board_selected.is_none(), "a new stroke is not boxed");
+        assert!(s.board_extra_selected.is_empty());
+        let stroke = s.board_cards.last().expect("stroke");
+        assert_eq!(stroke.kind, BoardKind::Draw);
     }
 
     #[test]
