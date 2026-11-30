@@ -64,6 +64,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
             .color(p.text)
             .caret(p.accent, p.accent.alpha(0.24))
             .on_edit(|s: &mut State| &mut s.hybrid_edit)
+            .on_press(|s: &mut State| s.tree_focus = false)
             .on_input_change(|s: &mut State, _: &mut Tx| s.hybrid_changed())
             .on_secondary_press(|s: &mut State, press, _: &mut Tx| {
                 s.open_menu(press.x, press.y, MenuTarget::Editor);

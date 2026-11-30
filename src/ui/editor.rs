@@ -357,6 +357,7 @@ fn source(s: &State, p: &Palette) -> El {
         .color(p.text)
         .caret(p.accent, p.accent.alpha(0.24))
         .on_edit(|s: &mut State| &mut s.editor)
+        .on_press(|s: &mut State| s.tree_focus = false)
         .on_input_change(|s: &mut State, _: &mut Tx| s.on_text_changed())
         .on_input_paste(|s: &mut State, content, _: &mut Tx| {
             content
