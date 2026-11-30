@@ -129,4 +129,5 @@
 - [x] Inline table editing with live write-through; the table modal is gone.
 - [x] Link-to-note modal and a safe HTML subset for underline and text colour.
 - [x] Board: free drawing and connectors stay unselected, text cards wrap and pick Sans/Mono/Serif.
-- [x] 144 tests passing; `fmt` and `clippy` clean.
+- [x] Versioned `Boards/board.json` format and PNG export from the board toolbar.
+- [x] 146 tests passing; `fmt` and `clippy` clean.

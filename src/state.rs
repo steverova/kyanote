@@ -338,6 +338,23 @@ pub struct BoardCard {
     pub end_bind: Option<(u64, u8)>,
 }
 
+/// On-disk board document. Older files are a bare `Vec<BoardCard>` and still load.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct BoardFile {
+    #[serde(default = "board_file_version")]
+    pub version: u32,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub updated: u64,
+    #[serde(default)]
+    pub cards: Vec<BoardCard>,
+}
+
+fn board_file_version() -> u32 {
+    1
+}
+
 pub struct SplitPreview {
     pub path: String,
     pub text: String,
@@ -1611,7 +1628,17 @@ impl State {
         let Some(path) = self.board_path() else {
             return;
         };
-        if let Ok(text) = serde_json::to_string(&self.board_cards) {
+        let updated = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|time| time.as_secs())
+            .unwrap_or(0);
+        let file = BoardFile {
+            version: board_file_version(),
+            name: self.vault_name(),
+            updated,
+            cards: self.board_cards.clone(),
+        };
+        if let Ok(text) = serde_json::to_string_pretty(&file) {
             self.io.send(Command::SaveBoard { path, text });
         }
     }
@@ -3104,6 +3131,233 @@ hr{{border-color:#ccc}}\
                 s.io.send(Command::WriteExternal {
                     path,
                     text: document.clone(),
+                });
+            }
+        });
+    }
+
+    /// A standalone SVG of the whole board, sized in points. Cards, shapes, paths and text are
+    /// included; the palette matches the current theme.
+    pub fn board_svg(&self) -> (String, f32, f32) {
+        let dark = self.dark(self.system_dark.get());
+        let palette = crate::theme::palette(dark, self.accent);
+        let (mut min_x, mut min_y) = (f32::INFINITY, f32::INFINITY);
+        let (mut max_x, mut max_y) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
+        for card in &self.board_cards {
+            min_x = min_x.min(card.x);
+            min_y = min_y.min(card.y);
+            max_x = max_x.max(card.x + card.w);
+            max_y = max_y.max(card.y + card.h);
+        }
+        if !min_x.is_finite() || !min_y.is_finite() {
+            (min_x, min_y) = (0.0, 0.0);
+            (max_x, max_y) = (800.0, 600.0);
+        }
+        let pad = 40.0;
+        let min_x = min_x - pad;
+        let min_y = min_y - pad;
+        let width = (max_x - min_x + pad * 2.0).max(320.0);
+        let height = (max_y - min_y + pad * 2.0).max(240.0);
+        let hex = |color: rune::Color| {
+            let value = color.hex();
+            value[..7].to_string()
+        };
+        let family = |font: u8| match font {
+            1 => "ui-monospace, monospace",
+            2 => "serif",
+            _ => "sans-serif",
+        };
+        let mut svg = String::new();
+        svg.push_str(&format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{:.0}" height="{:.0}" viewBox="{:.2} {:.2} {:.2} {:.2}">"#,
+            width * 2.0,
+            height * 2.0,
+            min_x,
+            min_y,
+            width,
+            height
+        ));
+        svg.push_str(&format!(
+            r#"<rect x="{:.2}" y="{:.2}" width="{:.2}" height="{:.2}" fill="{}"/>"#,
+            min_x,
+            min_y,
+            width,
+            height,
+            hex(palette.bg)
+        ));
+        svg.push_str("<defs>");
+        for card in &self.board_cards {
+            let end = card.end_head.unwrap_or(match card.kind {
+                BoardKind::Arrow => 1,
+                _ => 0,
+            });
+            let start = card.start_head.unwrap_or(0);
+            if matches!(card.kind, BoardKind::Line | BoardKind::Arrow) && (start == 1 || end == 1) {
+                let color = hex(crate::theme::accent(card.color.min(ACCENT_COUNT - 1), dark));
+                svg.push_str(&format!(
+                    r#"<marker id="arrow-{}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="{color}"/></marker>"#,
+                    card.id
+                ));
+            }
+        }
+        svg.push_str("</defs>");
+        for card in &self.board_cards {
+            let stroke = hex(crate::theme::accent(card.color.min(ACCENT_COUNT - 1), dark));
+            let fill = card
+                .fill
+                .map(|index| hex(crate::theme::accent(index.min(ACCENT_COUNT - 1), dark)));
+            let dash = match card.stroke_style {
+                1 => r#" stroke-dasharray="8 5""#,
+                2 => r#" stroke-dasharray="1.5 4""#,
+                _ => "",
+            };
+            let opacity = card.opacity.clamp(0.0, 1.0);
+            match card.kind {
+                BoardKind::Card | BoardKind::Rect => {
+                    let radius = if card.round {
+                        if card.kind == BoardKind::Card { 10.0 } else { 7.0 }
+                    } else {
+                        0.0
+                    };
+                    let fill_opacity = if card.kind == BoardKind::Card { 0.16 } else { 0.2 };
+                    svg.push_str(&format!(
+                        r#"<rect x="{:.2}" y="{:.2}" width="{:.2}" height="{:.2}" rx="{radius}" fill="{}" fill-opacity="{}" stroke="{stroke}" stroke-width="{:.2}"{dash} opacity="{opacity}"/>"#,
+                        card.x,
+                        card.y,
+                        card.w,
+                        card.h,
+                        fill.as_deref().unwrap_or("none"),
+                        if fill.is_some() { fill_opacity } else { 0.0 },
+                        card.stroke
+                    ));
+                    let anchor = match card.align {
+                        1 => "middle",
+                        2 => "end",
+                        _ => "start",
+                    };
+                    let tx = match card.align {
+                        1 => card.x + card.w / 2.0,
+                        2 => card.x + card.w - 12.0,
+                        _ => card.x + 12.0,
+                    };
+                    for (line, value) in card.label.lines().enumerate() {
+                        svg.push_str(&format!(
+                            r#"<text x="{tx:.2}" y="{:.2}" font-family="{}" font-size="13" fill="{}" text-anchor="{anchor}">{}</text>"#,
+                            card.y + 22.0 + line as f32 * 18.0,
+                            family(0),
+                            hex(palette.text),
+                            xml_escape(value)
+                        ));
+                    }
+                }
+                BoardKind::Ellipse => svg.push_str(&format!(
+                    r#"<ellipse cx="{:.2}" cy="{:.2}" rx="{:.2}" ry="{:.2}" fill="{}" fill-opacity="{}" stroke="{stroke}" stroke-width="{:.2}"{dash} opacity="{opacity}"/>"#,
+                    card.x + card.w / 2.0,
+                    card.y + card.h / 2.0,
+                    card.w / 2.0,
+                    card.h / 2.0,
+                    fill.as_deref().unwrap_or("none"),
+                    if fill.is_some() { 0.2 } else { 0.0 },
+                    card.stroke
+                )),
+                BoardKind::Diamond => svg.push_str(&format!(
+                    r#"<polygon points="{:.2},{:.2} {:.2},{:.2} {:.2},{:.2} {:.2},{:.2}" fill="{}" fill-opacity="{}" stroke="{stroke}" stroke-width="{:.2}"{dash} opacity="{opacity}"/>"#,
+                    card.x + card.w / 2.0,
+                    card.y,
+                    card.x + card.w,
+                    card.y + card.h / 2.0,
+                    card.x + card.w / 2.0,
+                    card.y + card.h,
+                    card.x,
+                    card.y + card.h / 2.0,
+                    fill.as_deref().unwrap_or("none"),
+                    if fill.is_some() { 0.2 } else { 0.0 },
+                    card.stroke
+                )),
+                BoardKind::Text => {
+                    let anchor = match card.align {
+                        1 => "middle",
+                        2 => "end",
+                        _ => "start",
+                    };
+                    let tx = match card.align {
+                        1 => card.x + card.w / 2.0,
+                        2 => card.x + card.w - 4.0,
+                        _ => card.x + 4.0,
+                    };
+                    for (line, value) in card.label.lines().enumerate() {
+                        svg.push_str(&format!(
+                            r#"<text x="{tx:.2}" y="{:.2}" font-family="{}" font-size="{:.2}" fill="{}" text-anchor="{anchor}" opacity="{opacity}">{}</text>"#,
+                            card.y + 4.0 + card.text_size + line as f32 * card.text_size * 1.35,
+                            family(card.font),
+                            card.text_size,
+                            hex(palette.text),
+                            xml_escape(value)
+                        ));
+                    }
+                }
+                BoardKind::Line | BoardKind::Arrow | BoardKind::Draw => {
+                    let points = card
+                        .points
+                        .iter()
+                        .map(|point| {
+                            format!(
+                                "{:.2},{:.2}",
+                                card.x + point[0] * card.w,
+                                card.y + point[1] * card.h
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    let end = card.end_head.unwrap_or(match card.kind {
+                        BoardKind::Arrow => 1,
+                        _ => 0,
+                    });
+                    let start = card.start_head.unwrap_or(0);
+                    let marker_end = if end == 1 {
+                        format!(r#" marker-end="url(#arrow-{})""#, card.id)
+                    } else {
+                        String::new()
+                    };
+                    let marker_start = if start == 1 {
+                        format!(r#" marker-start="url(#arrow-{})""#, card.id)
+                    } else {
+                        String::new()
+                    };
+                    svg.push_str(&format!(
+                        r#"<polyline points="{points}" fill="none" stroke="{stroke}" stroke-width="{:.2}" stroke-linecap="round" stroke-linejoin="round"{dash}{marker_end}{marker_start} opacity="{opacity}"/>"#,
+                        card.stroke
+                    ));
+                }
+            }
+        }
+        svg.push_str("</svg>");
+        (svg, width, height)
+    }
+
+    pub fn export_board_png(&mut self, tx: &mut Tx) {
+        let (svg, width, height) = self.board_svg();
+        let title = self
+            .t()
+            .board_experimental
+            .split(' ')
+            .next()
+            .unwrap_or("board")
+            .to_string();
+        let options = rune::FileDialogOptions {
+            title: self.t().export_png.into(),
+            file_name: Some(format!("{title}.png")),
+            filters: vec![("PNG".into(), vec!["png".into()])],
+            ..Default::default()
+        };
+        tx.save_file(options, move |s: &mut State, result, _| {
+            if let Ok(Some(path)) = result {
+                s.status = Status::Exporting;
+                s.io.send(Command::ExportBoardPng {
+                    svg: svg.clone(),
+                    width: (width * 2.0).round() as u32,
+                    height: (height * 2.0).round() as u32,
+                    path,
                 });
             }
         });
@@ -5174,14 +5428,22 @@ hr{{border-color:#ccc}}\
             }
             Event::BoardSaved => {}
             Event::BoardLoaded { text } => {
-                if let Some(text) = text
-                    && let Ok(cards) = serde_json::from_str::<Vec<BoardCard>>(&text)
-                {
-                    self.board_cards = cards;
-                    self.board_update_bindings();
-                    self.board_selected = None;
-                    self.board_history.clear();
-                    self.board_future.clear();
+                if let Some(text) = text {
+                    let cards = if text.trim_start().starts_with('[') {
+                        serde_json::from_str::<Vec<BoardCard>>(&text).ok()
+                    } else {
+                        serde_json::from_str::<BoardFile>(&text)
+                            .ok()
+                            .map(|file| file.cards)
+                    };
+                    if let Some(cards) = cards {
+                        self.board_cards = cards;
+                        self.normalize_board_ids();
+                        self.board_update_bindings();
+                        self.board_selected = None;
+                        self.board_history.clear();
+                        self.board_future.clear();
+                    }
                 }
             }
             Event::SplitLoaded { path, text } => {
@@ -5312,6 +5574,14 @@ hr{{border-color:#ccc}}\
             }
         }
     }
+}
+
+fn xml_escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 fn time_string() -> String {
@@ -6607,6 +6877,27 @@ mod tests {
         assert_ne!(line.end_bind.unwrap().0, old_target);
         assert_eq!(line.start_bind.unwrap().0, copy_shape);
         assert_eq!(line.end_bind.unwrap().0, copy_target);
+    }
+
+    #[test]
+    fn board_file_round_trips_and_exports_svg() {
+        let mut s = demo_state();
+        s.board_commit_path(vec![[10.0, 10.0], [80.0, 50.0]], BoardKind::Draw);
+        let file = BoardFile {
+            version: 1,
+            name: "Board".into(),
+            updated: 1,
+            cards: s.board_cards.clone(),
+        };
+        let text = serde_json::to_string_pretty(&file).unwrap();
+        let parsed: BoardFile = serde_json::from_str(&text).unwrap();
+        assert_eq!(parsed.cards.len(), s.board_cards.len());
+        let legacy = serde_json::to_string(&s.board_cards).unwrap();
+        assert!(serde_json::from_str::<Vec<BoardCard>>(&legacy).is_ok());
+        let (svg, width, height) = s.board_svg();
+        assert!(width > 0.0 && height > 0.0);
+        assert!(svg.contains("<svg") && svg.contains("</svg>"));
+        assert!(svg.contains("<polyline"));
     }
 
     #[test]

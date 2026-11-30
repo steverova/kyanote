@@ -449,6 +449,13 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         .child(icon_tool("board-redo", &icons::REDO, t.redo, p, |s| {
             s.board_redo()
         }))
+        .child(icon_tool_tx(
+            "board-export",
+            &icons::FILE_DOWN,
+            t.export_png,
+            p,
+            |s, tx| s.export_board_png(tx),
+        ))
         .children(s.board_selected.map(|_| {
             icon_tool("board-delete", &icons::TRASH, t.delete, p, |s| {
                 s.delete_board_selected()
@@ -1377,6 +1384,28 @@ fn icon_tool(
         .radius(6.0)
         .hover(p.hover)
         .on_press(f)
+        .micro_press()
+        .child(icon(glyph, 14.0).color(p.muted))
+}
+
+fn icon_tool_tx(
+    key: &'static str,
+    glyph: &'static Icon,
+    label: &str,
+    p: &Palette,
+    f: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .focusable(true)
+        .label(label)
+        .help(label)
+        .size(28.0, 28.0)
+        .center()
+        .radius(6.0)
+        .hover(p.hover)
+        .on_press_tx(f)
         .micro_press()
         .child(icon(glyph, 14.0).color(p.muted))
 }
