@@ -26,6 +26,8 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         let selected = !entry.is_dir && s.current.as_deref() == Some(entry.path.as_str());
         let mut item = row()
             .key(format!("row-{}", entry.path))
+            .role("treeitem")
+            .label(entry.name.clone())
             .w_full()
             .h(26.0)
             .gap(6.0)
@@ -44,6 +46,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
             let path = entry.path.clone();
             let menu_path = entry.path.clone();
             item = item
+                .expanded(open)
                 .child(
                     icon(
                         if open {

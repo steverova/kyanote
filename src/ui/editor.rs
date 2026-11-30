@@ -122,6 +122,8 @@ fn tab_bar(s: &State, p: &Palette, t: &Strings) -> El {
             .child(icon(&icons::CLOSE, 13.0).color(if active { p.muted } else { p.faint }));
         let tab = row()
             .key(format!("tab-{index}"))
+            .role("tab")
+            .label(title)
             .h_full()
             .max_w(196.0)
             .min_w(108.0)
