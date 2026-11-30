@@ -398,9 +398,9 @@ mod tests {
         rt.update(|s, tx| {
             s.editor = TextEdit::new("| A | B |\n| --- | --- |\n| 1 | 2 |\n");
             let len = s.editor.text.len();
-            s.open_table_editor(0..len);
+            s.open_inline_table(0, 0..len, tx);
             s.table_editor.as_mut().unwrap().header[0] = TextEdit::new("Nombre");
-            s.save_table(tx);
+            s.sync_inline_table();
         });
         assert!(rt.state.editor.text.starts_with("| Nombre | B |"));
     }

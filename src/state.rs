@@ -410,6 +410,7 @@ pub struct State {
     pub loading: bool,
     pub dirty: bool,
     pub external_change: Option<String>,
+    pub external_req: u64,
     pub scroll_live: Live<f32>,
     live_line: Option<usize>,
     highlight_due: Option<Instant>,
@@ -636,6 +637,7 @@ pub fn init() -> State {
         loading: false,
         dirty: false,
         external_change: None,
+        external_req: 0,
         scroll_live: Live::new(0.0),
         live_line: None,
         highlight_due: None,
@@ -917,6 +919,9 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if s.table_editor.is_some() && ev.key == Key::Escape {
+        if s.table_editor.as_ref().is_some_and(|editor| editor.inline) {
+            s.sync_inline_table();
+        }
         s.table_editor = None;
         return true;
     }
@@ -3111,6 +3116,7 @@ hr{{border-color:#ccc}}\
             .as_ref()
             .is_some_and(|editor| editor.inline && editor.block != Some(index))
         {
+            self.sync_inline_table();
             self.table_editor = None;
         }
         if crate::table::is_table(&self.editor.text[range.clone()]) {
@@ -3179,10 +3185,6 @@ hr{{border-color:#ccc}}\
         self.hybrid_edit.set_marks(marks);
     }
 
-    pub fn open_table_editor(&mut self, range: std::ops::Range<usize>) {
-        self.table_editor_at(range, false, None);
-    }
-
     pub fn open_inline_table(&mut self, block: usize, range: std::ops::Range<usize>, tx: &mut Tx) {
         self.table_editor_at(range, true, Some(block));
         tx.focus_when_shown("table-head-0", false);
@@ -3220,28 +3222,42 @@ hr{{border-color:#ccc}}\
         });
     }
 
-    pub fn edit_table_at_cursor(&mut self) {
+    pub fn edit_table_at_cursor(&mut self, tx: &mut Tx) {
         let (anchor, _) = self.editor.range();
         let source = crate::frontmatter::parse(&self.editor.text)
             .map(|front| &self.editor.text[front.range.end..])
             .unwrap_or(&self.editor.text);
         let base = self.editor.text.len() - source.len();
-        for range in crate::blocks::ranges(source) {
-            let absolute = base + range.start..base + range.end;
-            if absolute.start <= anchor
-                && anchor <= absolute.end
-                && crate::table::is_table(&self.editor.text[absolute.clone()])
-            {
-                self.open_table_editor(absolute);
-                return;
-            }
+        let found = crate::blocks::ranges(source)
+            .into_iter()
+            .enumerate()
+            .find(|(_, range)| {
+                let absolute = base + range.start..base + range.end;
+                absolute.start <= anchor
+                    && anchor <= absolute.end
+                    && crate::table::is_table(&self.editor.text[absolute])
+            })
+            .map(|(index, range)| (index, base + range.start..base + range.end));
+        if let Some((index, absolute)) = found {
+            self.set_mode(Mode::Hybrid);
+            self.hybrid_active = None;
+            self.open_inline_table(index, absolute, tx);
         }
     }
 
-    pub fn save_table(&mut self, tx: &mut Tx) {
-        let Some(editor) = self.table_editor.take() else {
+    /// Push the grid's cells into the Markdown while the user types, so an inline table never
+    /// needs a Save step.
+    pub fn sync_inline_table(&mut self) {
+        let Some(editor) = self.table_editor.as_ref() else {
             return;
         };
+        if !editor.inline {
+            return;
+        }
+        let (start, end) = editor.range;
+        if end > self.editor.text.len() {
+            return;
+        }
         let header: Vec<String> = editor.header.iter().map(|cell| cell.text.clone()).collect();
         let rows: Vec<Vec<String>> = editor
             .rows
@@ -3249,21 +3265,18 @@ hr{{border-color:#ccc}}\
             .map(|row| row.iter().map(|cell| cell.text.clone()).collect())
             .collect();
         let text = crate::table::render(&header, &rows);
-        let (start, end) = editor.range;
+        if self.editor.text.get(start..end) == Some(text.as_str()) {
+            return;
+        }
         self.editor.undo_group(|editor| {
             editor.set_selection(start, end);
             editor.insert(&text);
             editor.set_caret(start + text.len());
         });
+        if let Some(editor) = &mut self.table_editor {
+            editor.range = (start, start + text.len());
+        }
         self.on_text_changed();
-        tx.focus(
-            if self.mode == Mode::Hybrid {
-                "hybrid-editor"
-            } else {
-                "editor"
-            },
-            false,
-        );
     }
 
     /// Move focus through table cells with Tab / Shift+Tab, adding a row from the last cell.
@@ -3305,6 +3318,7 @@ hr{{border-color:#ccc}}\
                 }
             }
         };
+        self.sync_inline_table();
         if let Some((next_row, next_column)) = next {
             let key = match next_row {
                 Some(index) => format!("table-{index}-{next_column}"),
@@ -5139,8 +5153,13 @@ hr{{border-color:#ccc}}\
             Event::ExternalChange { paths } => {
                 if let Some(current) = self.current.clone()
                     && paths.iter().any(|path| path == &current)
+                    && !self.loading
                 {
-                    self.external_change = Some(current);
+                    // Dropbox and other sync tools rewrite files all the time. Read the copy and
+                    // only bother the user when the content actually differs from unsaved edits.
+                    self.external_req += 1;
+                    let req = self.external_req;
+                    self.io.send(Command::ReadExternal { path: current, req });
                 }
             }
             Event::Imported { links } => {
@@ -5167,6 +5186,30 @@ hr{{border-color:#ccc}}\
             Event::ImageFailed { key, message } => {
                 if let Some(entry) = self.images.get_mut(&key) {
                     entry.error = Some(message);
+                }
+            }
+            Event::ExternalRead { path, text, req } => {
+                if req != self.external_req || self.current.as_deref() != Some(path.as_str()) {
+                    return;
+                }
+                if text == self.editor.text {
+                    return;
+                }
+                if self.dirty || self.save_due.is_some() {
+                    self.external_change = Some(path);
+                } else {
+                    let caret = self.editor.range().0.min(text.len());
+                    self.editor = rich_editor(text);
+                    self.editor.set_caret(caret);
+                    self.invalidate_gutter();
+                    self.highlight_editor();
+                    self.dirty = false;
+                    self.external_change = None;
+                    self.save_due = None;
+                    self.edit_rev = 0;
+                    self.status = Status::Saved;
+                    self.request_images();
+                    self.request_embeds();
                 }
             }
             Event::Error(message) => {
@@ -5615,11 +5658,18 @@ fn hybrid_active_en_scene(s: &mut State) {
 }
 
 fn open_demo_table(s: &mut State) {
-    if let Some(range) = crate::blocks::ranges(&s.editor.text)
+    let front = crate::frontmatter::parse(&s.editor.text);
+    let base = front.as_ref().map(|front| front.range.end).unwrap_or(0);
+    let source = s.editor.text[base..].to_string();
+    let found = crate::blocks::ranges(&source)
         .into_iter()
-        .find(|range| crate::table::is_table(&s.editor.text[range.clone()]))
-    {
-        s.open_table_editor(range);
+        .enumerate()
+        .find(|(_, range)| crate::table::is_table(&source[range.clone()]))
+        .map(|(index, range)| (index, base + range.start..base + range.end));
+    if let Some((index, absolute)) = found {
+        s.mode = Mode::Hybrid;
+        s.hybrid_active = None;
+        s.table_editor_at(absolute, true, Some(index));
     }
 }
 

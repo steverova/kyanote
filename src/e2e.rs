@@ -843,8 +843,16 @@ fn e2e_hybrid_edits_tables_inline() {
     if let Some(editor) = &mut app.state_mut().table_editor {
         editor.header[0] = rune::TextEdit::new("Nombre");
     }
-    app.click("table-save");
+    app.state_mut().sync_inline_table();
     assert!(app.state().editor.text.starts_with("| Nombre | B |"));
+    assert!(
+        app.state().table_editor.is_some(),
+        "the table stays open inline"
+    );
+    app.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
     assert!(app.state().table_editor.is_none());
 }
 
@@ -1036,17 +1044,31 @@ fn e2e_history_restores_a_previous_version() {
 }
 
 #[test]
-fn e2e_external_change_offers_reload() {
+fn e2e_external_change_reloads_silently() {
     let mut app = E2e::new("external-change", &[("Nota.md", "# A\n")]);
     app.open_note("Nota.md");
     fs::write(app.dir().join("Nota.md"), "# B\n").unwrap();
     assert!(
+        app.wait(|s| s.editor.text == "# B\n" && s.external_change.is_none()),
+        "a clean buffer adopts the disk copy without a banner: {:?}",
+        app.state().error
+    );
+}
+
+#[test]
+fn e2e_external_change_conflicts_when_dirty() {
+    let mut app = E2e::new("external-conflict", &[("Nota.md", "# A\n")]);
+    app.open_note("Nota.md");
+    app.state_mut().editor = rune::TextEdit::new("# Local\n");
+    app.state_mut().dirty = true;
+    fs::write(app.dir().join("Nota.md"), "# Dropbox\n").unwrap();
+    assert!(
         app.wait(|s| s.external_change.is_some()),
-        "the watcher notices the external edit"
+        "unsaved local edits still ask before replacing the buffer"
     );
     app.click("external-reload");
     assert!(
-        app.wait(|s| s.editor.text == "# B\n"),
+        app.wait(|s| s.editor.text == "# Dropbox\n"),
         "Reload replaces the buffer: {:?}",
         app.state().error
     );
@@ -1143,8 +1165,15 @@ fn e2e_daily_note_frontmatter_table_and_graph_are_reachable() {
         .expect("the table is in the note");
     app.state_mut().editor.set_caret(at);
     app.refresh();
-    app.state_mut().edit_table_at_cursor();
-    assert!(app.state().table_editor.is_some(), "the table editor opens");
+    app.rt().update(|s, tx| s.edit_table_at_cursor(tx));
+    assert!(
+        app.state()
+            .table_editor
+            .as_ref()
+            .is_some_and(|editor| editor.inline),
+        "the table editor opens inline in Hybrid"
+    );
+    assert_eq!(app.state().mode, Mode::Hybrid);
     app.key(KeyEvent {
         key: Key::Escape,
         mods: Mods::default(),

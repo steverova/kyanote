@@ -126,4 +126,5 @@
 - [x] Graph filter and live board connectors.
 - [x] Interface size setting (80–150%) and inline Hybrid editing without a floating card.
 - [x] Settings split into Appearance, Editor and General tabs.
-- [x] 140 tests passing; `fmt` and `clippy` clean.
+- [x] Inline table editing with live write-through; the table modal is gone.
+- [x] 141 tests passing; `fmt` and `clippy` clean.

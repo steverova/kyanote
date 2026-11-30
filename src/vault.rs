@@ -183,6 +183,10 @@ pub enum Command {
     ReadEmbed {
         path: String,
     },
+    ReadExternal {
+        path: String,
+        req: u64,
+    },
     SaveBoard {
         path: PathBuf,
         text: String,
@@ -268,6 +272,11 @@ pub enum Event {
     EmbedLoaded {
         path: String,
         text: String,
+    },
+    ExternalRead {
+        path: String,
+        text: String,
+        req: u64,
     },
     BackedUp {
         path: PathBuf,
@@ -676,6 +685,11 @@ fn handle(
                 },
             ),
         },
+        Command::ReadExternal { path, req } => {
+            if let Ok(text) = read_note(root.as_deref(), &path) {
+                emit(events, wake, Event::ExternalRead { path, text, req });
+            }
+        }
         Command::SaveBoard { path, text } => {
             if let Some(parent) = path.parent()
                 && let Err(err) = fs::create_dir_all(parent)

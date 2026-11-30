@@ -134,7 +134,9 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
   same font, size, line height and indentation as the rendered block and no floating card around
   it. The same toolbar targets the active block. Inside the active block, non-active lines hide
   inline markers and keep bold/italic/code styling, while the caret line shows the raw Markdown.
-  Tables open **inline** in the block as a cell grid, not in a modal or raw pipes.
+  Tables open **inline** in the block as a cell grid, not in a modal or raw pipes. Every cell edit
+  is written back to the Markdown immediately, so there is no Save step; the Edit table command
+  switches to Hybrid and opens the same inline grid.
 - **Live Preview in Source mode:** headings, bold, italic, strike, code, highlight, and wikilinks
   render inline; syntax markers hide on every line except the one with the caret. Toggle it in
   Settings.

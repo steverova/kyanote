@@ -58,9 +58,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.graph_open {
         root = root.child(ui::graph::overlay(s, &p));
     }
-    if s.table_editor.is_some() {
-        root = root.child(ui::table_editor::overlay(s, &p));
-    }
     if s.frontmatter_editor.is_some() {
         root = root.child(ui::frontmatter::overlay(s, &p));
     }

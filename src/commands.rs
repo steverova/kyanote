@@ -477,7 +477,7 @@ impl State {
             CommandId::Table => self.apply_format(Format::Table, tx),
             CommandId::FormatJson => self.format_json(tx),
             CommandId::EditProperties => self.open_frontmatter_editor(),
-            CommandId::EditTable => self.edit_table_at_cursor(),
+            CommandId::EditTable => self.edit_table_at_cursor(tx),
             CommandId::GraphLocal => self.open_graph(false),
             CommandId::GraphGlobal => self.open_graph(true),
             CommandId::QuickCapture => self.open_quick_capture(),
