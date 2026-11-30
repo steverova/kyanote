@@ -110,6 +110,8 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
   open note changes on disk, a banner offers **Reload** without leaving the editor.
 - **Trash:** deleting notes and folders moves them to a vault trash with **Restore** and **Empty
   trash** actions.
+- **Version history:** the previous revision is snapshotted on save (throttled to one per minute)
+  and can be restored from the note's History modal.
 - **Attachments by drag and drop or paste:** images and files are copied into the note's folder and
   linked. Inserted, dropped, or pasted images land next to the note (not in a global `Adjuntos/`
   folder).

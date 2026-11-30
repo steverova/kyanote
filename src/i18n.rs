@@ -300,6 +300,8 @@ pub struct Strings {
     pub empty_trash: &'static str,
     pub external_change: &'static str,
     pub reload: &'static str,
+    pub history: &'static str,
+    pub history_empty: &'static str,
 }
 
 pub fn strings(lang: Lang) -> &'static Strings {
@@ -541,6 +543,8 @@ static ES: Strings = Strings {
     empty_trash: "Vaciar papelera",
     external_change: "Este archivo cambió en disco.",
     reload: "Recargar",
+    history: "Historial",
+    history_empty: "Todavía no hay versiones.",
 };
 
 static EN: Strings = Strings {
@@ -775,6 +779,8 @@ static EN: Strings = Strings {
     empty_trash: "Empty trash",
     external_change: "This file changed on disk.",
     reload: "Reload",
+    history: "History",
+    history_empty: "No versions yet.",
 };
 
 #[cfg(test)]

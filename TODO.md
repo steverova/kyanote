@@ -28,7 +28,7 @@
 ## P1 — Data trust
 
 - [x] Trash/recycle bin with restore and empty.
-- [ ] Local version history / file recovery.
+- [x] Local version history / file recovery.
 - [ ] Automatic vault backups.
 - [x] Conflict resolution when a file changes on disk.
 - [x] Persistent index for large vaults.
@@ -90,4 +90,5 @@
 - [x] Code-block language modal.
 - [x] Find match-case and whole-word toggles.
 - [x] Persistent `.kyanote/index.json` cache with mtime+size invalidation.
-- [x] 116 tests passing; `fmt` and `clippy` clean.
+- [x] Local version history snapshots with restore.
+- [x] 117 tests passing; `fmt` and `clippy` clean.

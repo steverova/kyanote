@@ -10,7 +10,7 @@ use rune::{Image, ImageCache, Key, KeyEvent, Mark, MarkRange, TextEdit, TextLine
 use crate::format::{self, Format};
 use crate::i18n::{self, Lang, LangSetting, Strings};
 use crate::theme::ACCENT_COUNT;
-use crate::vault::{Command, Event, NoteMeta, SearchHit, TrashEntry, VaultIo};
+use crate::vault::{Command, Event, HistoryEntry, NoteMeta, SearchHit, TrashEntry, VaultIo};
 use crate::wikilink;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -375,6 +375,9 @@ pub struct State {
     pub search: Option<SearchState>,
     pub trash_open: bool,
     pub trash_entries: Vec<TrashEntry>,
+    pub history_open: bool,
+    pub history_path: String,
+    pub history_entries: Vec<HistoryEntry>,
     pub quick_capture: Option<TextEdit>,
     pub quick_capture_shortcut: bool,
     pub pending_relaunch: bool,
@@ -576,6 +579,9 @@ pub fn init() -> State {
         search: None,
         trash_open: false,
         trash_entries: Vec::new(),
+        history_open: false,
+        history_path: String::new(),
+        history_entries: Vec::new(),
         quick_capture: None,
         quick_capture_shortcut,
         pending_relaunch: false,
@@ -795,6 +801,10 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if s.trash_open && ev.key == Key::Escape {
         s.close_trash();
+        return true;
+    }
+    if s.history_open && ev.key == Key::Escape {
+        s.close_history();
         return true;
     }
     if s.table_editor.is_some() && ev.key == Key::Escape {
@@ -3825,6 +3835,30 @@ hr{{border-color:#ccc}}\
         self.io.send(Command::EmptyTrash);
     }
 
+    pub fn open_history(&mut self) {
+        let Some(path) = self.current.clone() else {
+            return;
+        };
+        self.history_path = path.clone();
+        self.history_open = true;
+        self.io.send(Command::ListHistory { path });
+    }
+
+    pub fn close_history(&mut self) {
+        self.history_open = false;
+        self.history_entries.clear();
+    }
+
+    pub fn restore_history(&mut self, id: u64) {
+        if self.history_path.is_empty() {
+            return;
+        }
+        self.io.send(Command::RestoreHistory {
+            path: self.history_path.clone(),
+            id,
+        });
+    }
+
     pub fn open_search(&mut self) {
         self.settings_open = false;
         self.switcher = None;
@@ -4362,6 +4396,20 @@ hr{{border-color:#ccc}}\
                 self.rescan();
                 self.status = Status::Notes(self.notes.len());
                 let _ = path;
+            }
+            Event::History { path, entries } => {
+                if self.history_path == path {
+                    self.history_entries = entries;
+                }
+            }
+            Event::HistoryRestored { path } => {
+                self.close_history();
+                if self.current.as_deref() == Some(path.as_str()) {
+                    self.open_req += 1;
+                    self.loading = true;
+                    let req = self.open_req;
+                    self.io.send(Command::Read { path, req });
+                }
             }
             Event::ExternalChange { paths } => {
                 if let Some(current) = self.current.clone()

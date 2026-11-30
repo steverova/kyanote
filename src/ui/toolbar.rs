@@ -198,6 +198,13 @@ pub fn view(s: &State, p: &Palette) -> El {
                 .micro_press()
                 .child(icon(&icons::PENCIL, 15.0).color(p.muted)),
         )
+        .child(dialog_tool(
+            "history-tool",
+            &icons::HISTORY,
+            t.history,
+            p,
+            |s: &mut State| s.open_history(),
+        ))
 }
 
 fn tool(

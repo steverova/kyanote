@@ -828,6 +828,28 @@ fn e2e_code_block_modal_inserts_a_language() {
 }
 
 #[test]
+fn e2e_history_restores_a_previous_version() {
+    let mut app = E2e::new("history", &[("Nota.md", "# A\n")]);
+    app.open_note("Nota.md");
+    app.source_mode();
+    app.state_mut().editor = rune::TextEdit::new("# B\n");
+    app.state_mut().on_text_changed();
+    app.state_mut().open_history();
+    assert!(
+        app.wait(|s| !s.history_entries.is_empty()),
+        "the save creates a previous version"
+    );
+    let id = app.state().history_entries[0].id;
+    app.click(&format!("history-restore-{id}"));
+    assert!(
+        app.wait(|s| s.editor.text == "# A\n"),
+        "restoring reloads the old text: {:?}",
+        app.state().error
+    );
+    assert!(!app.state().history_open);
+}
+
+#[test]
 fn e2e_external_change_offers_reload() {
     let mut app = E2e::new("external-change", &[("Nota.md", "# A\n")]);
     app.open_note("Nota.md");

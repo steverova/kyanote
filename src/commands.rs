@@ -16,6 +16,7 @@ pub enum CommandId {
     QuickSwitcher,
     Settings,
     OpenTrash,
+    History,
     OpenVault,
     Refresh,
     ToggleMode,
@@ -118,6 +119,12 @@ impl State {
                 id: CommandId::OpenTrash,
                 label: t.trash.into(),
                 icon: &icons::TRASH,
+                shortcut: "",
+            },
+            Command {
+                id: CommandId::History,
+                label: t.history.into(),
+                icon: &icons::HISTORY,
                 shortcut: "",
             },
             Command {
@@ -419,6 +426,7 @@ impl State {
             | CommandId::PinCurrent
             | CommandId::CopyPath
             | CommandId::Reveal
+            | CommandId::History
             | CommandId::CloseTab => self.current.is_some(),
             _ => true,
         });
@@ -434,6 +442,7 @@ impl State {
             CommandId::QuickSwitcher => self.open_switcher(),
             CommandId::Settings => self.open_settings(),
             CommandId::OpenTrash => self.open_trash(),
+            CommandId::History => self.open_history(),
             CommandId::OpenVault => crate::ui::open_folder(tx, self.t().open_vault_title),
             CommandId::Refresh => self.rescan(),
             CommandId::ToggleMode => {

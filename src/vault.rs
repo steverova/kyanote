@@ -29,6 +29,12 @@ pub struct TrashEntry {
     pub deleted_at: u64,
 }
 
+#[derive(Clone, Debug)]
+pub struct HistoryEntry {
+    pub id: u64,
+    pub at: u64,
+}
+
 #[derive(Serialize, Deserialize)]
 struct IndexCache {
     version: u32,
@@ -187,6 +193,13 @@ pub enum Command {
         id: String,
     },
     EmptyTrash,
+    ListHistory {
+        path: String,
+    },
+    RestoreHistory {
+        path: String,
+        id: u64,
+    },
     ExternalChange {
         paths: Vec<PathBuf>,
     },
@@ -253,6 +266,13 @@ pub enum Event {
     },
     ExternalChange {
         paths: Vec<String>,
+    },
+    History {
+        path: String,
+        entries: Vec<HistoryEntry>,
+    },
+    HistoryRestored {
+        path: String,
     },
     Imported {
         links: Vec<String>,
@@ -567,6 +587,41 @@ fn handle(
             ),
             Err(err) => emit(events, wake, Event::Error(err)),
         },
+        Command::ListHistory { path } => match root.as_deref() {
+            Some(root) => emit(
+                events,
+                wake,
+                Event::History {
+                    path: path.clone(),
+                    entries: list_history(root, &path),
+                },
+            ),
+            None => emit(
+                events,
+                wake,
+                Event::History {
+                    path,
+                    entries: Vec::new(),
+                },
+            ),
+        },
+        Command::RestoreHistory { path, id } => match restore_history(root.as_deref(), &path, id) {
+            Ok(()) => {
+                emit(
+                    events,
+                    wake,
+                    Event::History {
+                        path: path.clone(),
+                        entries: root
+                            .as_deref()
+                            .map(|root| list_history(root, &path))
+                            .unwrap_or_default(),
+                    },
+                );
+                emit(events, wake, Event::HistoryRestored { path });
+            }
+            Err(err) => emit(events, wake, Event::Error(err)),
+        },
         Command::LoadImage { key, src, note } => match load_image(root.as_deref(), &note, &src) {
             Ok(bytes) => emit(events, wake, Event::ImageLoaded { key, bytes }),
             Err(message) => emit(events, wake, Event::ImageFailed { key, message }),
@@ -664,6 +719,11 @@ fn flush(
         );
         return;
     }
+    if let Ok(previous) = fs::read_to_string(&full)
+        && previous != text
+    {
+        snapshot_history(root, &path, &previous, false);
+    }
     match fs::write(&full, &text) {
         Ok(()) => {
             recent_writes
@@ -722,6 +782,70 @@ fn make_watcher(
     .ok()?;
     watcher.watch(root, notify::RecursiveMode::Recursive).ok()?;
     Some(watcher)
+}
+
+fn history_dir(root: &Path, path: &str) -> PathBuf {
+    root.join(".kyanote")
+        .join("history")
+        .join(path.replace('/', std::path::MAIN_SEPARATOR_STR))
+}
+
+fn list_history(root: &Path, path: &str) -> Vec<HistoryEntry> {
+    let dir = history_dir(root, path);
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<HistoryEntry> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let id = name.strip_suffix(".md")?.parse::<u64>().ok()?;
+            Some(HistoryEntry { id, at: id / 1000 })
+        })
+        .collect();
+    out.sort_by_key(|entry| std::cmp::Reverse(entry.id));
+    out
+}
+
+fn snapshot_history(root: &Path, path: &str, text: &str, force: bool) -> Option<u64> {
+    let dir = history_dir(root, path);
+    if !force
+        && let Some(latest) = list_history(root, path).first()
+        && now_millis().saturating_sub(latest.id) < 60_000
+    {
+        return None;
+    }
+    fs::create_dir_all(&dir).ok()?;
+    let mut id = now_millis();
+    while dir.join(format!("{id}.md")).exists() {
+        id += 1;
+    }
+    fs::write(dir.join(format!("{id}.md")), text).ok()?;
+    Some(id)
+}
+
+fn now_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|time| time.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn restore_history(root: Option<&Path>, path: &str, id: u64) -> Result<(), String> {
+    let root = root.ok_or_else(|| "No hay un vault abierto".to_string())?;
+    if path.split('/').any(|part| part == ".." || part.is_empty()) {
+        return Err("Ruta inválida".into());
+    }
+    let dir = history_dir(root, path);
+    let snapshot = fs::read(dir.join(format!("{id}.md")))
+        .map_err(|err| format!("No se pudo leer la versión: {err}"))?;
+    let full = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+    if let Ok(current) = fs::read_to_string(&full)
+        && current != String::from_utf8_lossy(&snapshot)
+    {
+        let _ = snapshot_history(root, path, &current, true);
+    }
+    fs::write(&full, snapshot).map_err(|err| format!("No se pudo restaurar: {err}"))
 }
 
 fn emit(events: &Sender<Event>, wake: &Waker, event: Event) {

@@ -52,6 +52,7 @@ Shipped and exercised by tests:
 - English and Spanish UI with system-language detection.
 - File watcher, single-instance behavior, Linux `.desktop`/icon integration.
 - Trash with restore/empty and an external-change reload banner.
+- Local note history snapshots with restore.
 - Persistent `.kyanote/index.json` cache for fast rescans.
 - Code-block language picker and find match-case/whole-word options.
 - Experimental board: cards, text, shapes, lines, arrows, free drawing, pan, zoom, selection.
