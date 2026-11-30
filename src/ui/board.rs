@@ -11,7 +11,7 @@ use crate::motion::MicroMotion;
 use crate::state::{BoardCard, BoardKind, BoardTool, State};
 use crate::theme::{ACCENT_COUNT, Palette, accent};
 
-const WORLD: f32 = 4000.0;
+const WORLD: f32 = 100_000.0;
 
 pub fn view(s: &State, p: &Palette, dark: bool) -> El {
     let t = s.t();
