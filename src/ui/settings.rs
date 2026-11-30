@@ -1,4 +1,4 @@
-//! Settings: language, theme, accent, editor font and text size.
+//! Settings: appearance, editor and general preferences in three tabs.
 
 use crate::ui::type_;
 use rune::{Color, El, Icon, ScrollSpec, Tx, col, el, icon, row, text};
@@ -11,13 +11,28 @@ use crate::theme::{ACCENT_COUNT, Palette, accent, accent_name};
 
 pub fn overlay(s: &State, p: &Palette, dark: bool) -> El {
     let t = s.t();
+    let tabs = segmented(
+        s,
+        p,
+        "settings-tab",
+        &[
+            (t.appearance, s.settings_tab == 0, 0),
+            (t.editor, s.settings_tab == 1, 1),
+            (t.general, s.settings_tab == 2, 2),
+        ],
+    );
+    let body = match s.settings_tab {
+        1 => editor_tab(s, p, t),
+        2 => general_tab(s, p, t),
+        _ => appearance_tab(s, p, dark, t),
+    };
     let panel = col()
         .key("settings")
         .w(560.0)
         .max_w(560.0)
         .h_full()
-        .max_h(728.0)
-        .gap(6.0)
+        .max_h(620.0)
+        .gap(8.0)
         .padding(16.0)
         .radius(14.0)
         .fill(p.card)
@@ -25,6 +40,7 @@ pub fn overlay(s: &State, p: &Palette, dark: bool) -> El {
         .shadow(26.0, 60.0, Color::BLACK.alpha(0.4))
         .micro_dialog()
         .child(header(s, p, t))
+        .child(tabs)
         .child(
             col()
                 .key("settings-body")
@@ -35,235 +51,7 @@ pub fn overlay(s: &State, p: &Palette, dark: bool) -> El {
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
-                .child(el().h(2.0))
-                .child(section_title(p, &icons::SUN, t.appearance))
-                .child(setting_row(
-                    p,
-                    &icons::SUN,
-                    t.theme,
-                    segmented(
-                        s,
-                        p,
-                        "theme",
-                        &[
-                            (
-                                t.system,
-                                matches!(s.theme_setting, ThemeSetting::System),
-                                ThemeSetting::System as u8,
-                            ),
-                            (
-                                t.light,
-                                matches!(s.theme_setting, ThemeSetting::Light),
-                                ThemeSetting::Light as u8,
-                            ),
-                            (
-                                t.dark,
-                                matches!(s.theme_setting, ThemeSetting::Dark),
-                                ThemeSetting::Dark as u8,
-                            ),
-                        ],
-                    ),
-                ))
-                .child(setting_row(
-                    p,
-                    &icons::PALETTE,
-                    t.accent,
-                    accents(s, p, dark),
-                ))
-                .child(setting_row(
-                    p,
-                    &icons::BOARD,
-                    t.board_experimental,
-                    toggle_switch(
-                        p,
-                        t,
-                        "toggle-board",
-                        t.board_experimental,
-                        None,
-                        s.board_enabled,
-                        |s: &mut State| s.toggle_board(),
-                    ),
-                ))
-                .child(setting_row(
-                    p,
-                    &icons::COMMAND,
-                    t.quick_capture_shortcut,
-                    toggle_switch(
-                        p,
-                        t,
-                        "toggle-quick-shortcut",
-                        t.quick_capture_shortcut,
-                        Some("Ctrl+Alt+N"),
-                        s.quick_capture_shortcut,
-                        |s: &mut State| s.toggle_quick_capture_shortcut(),
-                    ),
-                ))
-                .child(setting_row(
-                    p,
-                    &icons::WINDOW,
-                    t.window_controls,
-                    toggle_switch(
-                        p,
-                        t,
-                        "toggle-window-controls",
-                        t.window_controls,
-                        Some(t.inside_app),
-                        s.window_controls_inside,
-                        |s: &mut State| s.toggle_window_controls(),
-                    ),
-                ))
-                .child(setting_row(
-                    p,
-                    &icons::HISTORY,
-                    t.auto_backups,
-                    toggle_switch(
-                        p,
-                        t,
-                        "toggle-auto-backups",
-                        t.auto_backups,
-                        None,
-                        s.auto_backups,
-                        |s: &mut State| s.toggle_auto_backups(),
-                    ),
-                ))
-                .child(el().h(2.0))
-                .child(section_title(p, &icons::GLOBE, t.language))
-                .child(setting_row(
-                    p,
-                    &icons::GLOBE,
-                    t.interface,
-                    segmented(
-                        s,
-                        p,
-                        "lang",
-                        &[
-                            (
-                                t.system,
-                                matches!(s.lang_setting, LangSetting::System),
-                                LangSetting::System as u8,
-                            ),
-                            (
-                                "Español",
-                                matches!(s.lang_setting, LangSetting::Es),
-                                LangSetting::Es as u8,
-                            ),
-                            (
-                                "English",
-                                matches!(s.lang_setting, LangSetting::En),
-                                LangSetting::En as u8,
-                            ),
-                        ],
-                    ),
-                ))
-                .child(el().h(2.0))
-                .child(section_title(p, &icons::FONT, t.editor))
-                .child(setting_row(p, &icons::FONT, t.font, font_control(s, p)))
-                .child(setting_row(
-                    p,
-                    &icons::TEXT_SIZE,
-                    t.text_size,
-                    size_stepper(s, p),
-                ))
-                .child(setting_row(p, &icons::WINDOW, t.ui_size, ui_stepper(s, p)))
-                .child(setting_row(
-                    p,
-                    &icons::NUMBERED_LIST,
-                    t.line_numbers,
-                    toggle_switch(
-                        p,
-                        t,
-                        "toggle-line-numbers",
-                        t.line_numbers,
-                        Some(t.source_mode),
-                        s.line_numbers,
-                        |s: &mut State| s.toggle_line_numbers(),
-                    ),
-                ))
-                .child(setting_row(
-                    p,
-                    &icons::SOURCE,
-                    t.wrap_lines,
-                    toggle_switch(
-                        p,
-                        t,
-                        "toggle-wrap",
-                        t.wrap_lines,
-                        None,
-                        s.wrap_lines,
-                        |s: &mut State| s.toggle_wrap_lines(),
-                    ),
-                ))
-                .child(setting_row(
-                    p,
-                    &icons::EYE,
-                    t.live_source,
-                    toggle_switch(
-                        p,
-                        t,
-                        "toggle-live-source",
-                        t.live_source,
-                        Some(t.source_mode),
-                        s.live_source,
-                        |s: &mut State| s.toggle_live_source(),
-                    ),
-                ))
-                .child(setting_row(
-                    p,
-                    &icons::COLUMNS,
-                    t.readable_width,
-                    toggle_switch(
-                        p,
-                        t,
-                        "toggle-readable",
-                        t.readable_width,
-                        None,
-                        s.readable_width,
-                        |s: &mut State| s.toggle_readable_width(),
-                    ),
-                ))
-                .child(
-                    text(t.scroll_size_hint)
-                        .font(type_::body())
-                        .color(p.faint)
-                        .wrap()
-                        .pl(24.0),
-                )
-                .child(el().w_full().h(1.0).fill(p.border))
-                .child(
-                    row()
-                        .key("settings-about")
-                        .w_full()
-                        .center_y()
-                        .gap(7.0)
-                        .child(icon(&icons::INFO, 12.0).color(p.faint))
-                        .child(
-                            text(format!("Kyanote {}", env!("CARGO_PKG_VERSION")))
-                                .font(type_::section())
-                                .color(p.faint),
-                        )
-                        .child(text("·").font(type_::section()).color(p.faint))
-                        .child(text("Rust + Rune").font(type_::section()).color(p.faint))
-                        .child(el().grow(1.0))
-                        .child(
-                            row()
-                                .key("about-github")
-                                .role("button")
-                                .focusable(true)
-                                .label("GitHub")
-                                .h(22.0)
-                                .px(6.0)
-                                .gap(4.0)
-                                .center_y()
-                                .radius(5.0)
-                                .hover(p.hover)
-                                .on_press_tx(|_: &mut State, tx: &mut Tx| {
-                                    let _ = tx.open_url("https://github.com/steverova/kyanote");
-                                })
-                                .micro_press()
-                                .child(icon(&icons::EXTERNAL, 11.0).color(p.faint))
-                                .child(text("GitHub").font(type_::section()).color(p.faint)),
-                        ),
-                ),
+                .child(body),
         )
         .child(
             row()
@@ -281,6 +69,253 @@ pub fn overlay(s: &State, p: &Palette, dark: bool) -> El {
         .padding(16.0)
         .modal(true, |s: &mut State| s.settings_open = false)
         .child(panel)
+}
+
+fn appearance_tab(s: &State, p: &Palette, dark: bool, t: &Strings) -> El {
+    col()
+        .w_full()
+        .gap(6.0)
+        .child(el().h(2.0))
+        .child(setting_row(
+            p,
+            &icons::SUN,
+            t.theme,
+            segmented(
+                s,
+                p,
+                "theme",
+                &[
+                    (
+                        t.system,
+                        matches!(s.theme_setting, ThemeSetting::System),
+                        ThemeSetting::System as u8,
+                    ),
+                    (
+                        t.light,
+                        matches!(s.theme_setting, ThemeSetting::Light),
+                        ThemeSetting::Light as u8,
+                    ),
+                    (
+                        t.dark,
+                        matches!(s.theme_setting, ThemeSetting::Dark),
+                        ThemeSetting::Dark as u8,
+                    ),
+                ],
+            ),
+        ))
+        .child(setting_row(
+            p,
+            &icons::PALETTE,
+            t.accent,
+            accents(s, p, dark),
+        ))
+        .child(setting_row(p, &icons::WINDOW, t.ui_size, ui_stepper(s, p)))
+        .child(setting_row(
+            p,
+            &icons::BOARD,
+            t.board_experimental,
+            toggle_switch(
+                p,
+                t,
+                "toggle-board",
+                t.board_experimental,
+                None,
+                s.board_enabled,
+                |s: &mut State| s.toggle_board(),
+            ),
+        ))
+}
+
+fn editor_tab(s: &State, p: &Palette, t: &Strings) -> El {
+    col()
+        .w_full()
+        .gap(6.0)
+        .child(el().h(2.0))
+        .child(setting_row(p, &icons::FONT, t.font, font_control(s, p)))
+        .child(setting_row(
+            p,
+            &icons::TEXT_SIZE,
+            t.text_size,
+            size_stepper(s, p),
+        ))
+        .child(setting_row(
+            p,
+            &icons::NUMBERED_LIST,
+            t.line_numbers,
+            toggle_switch(
+                p,
+                t,
+                "toggle-line-numbers",
+                t.line_numbers,
+                Some(t.source_mode),
+                s.line_numbers,
+                |s: &mut State| s.toggle_line_numbers(),
+            ),
+        ))
+        .child(setting_row(
+            p,
+            &icons::SOURCE,
+            t.wrap_lines,
+            toggle_switch(
+                p,
+                t,
+                "toggle-wrap",
+                t.wrap_lines,
+                None,
+                s.wrap_lines,
+                |s: &mut State| s.toggle_wrap_lines(),
+            ),
+        ))
+        .child(setting_row(
+            p,
+            &icons::EYE,
+            t.live_source,
+            toggle_switch(
+                p,
+                t,
+                "toggle-live-source",
+                t.live_source,
+                Some(t.source_mode),
+                s.live_source,
+                |s: &mut State| s.toggle_live_source(),
+            ),
+        ))
+        .child(setting_row(
+            p,
+            &icons::COLUMNS,
+            t.readable_width,
+            toggle_switch(
+                p,
+                t,
+                "toggle-readable",
+                t.readable_width,
+                None,
+                s.readable_width,
+                |s: &mut State| s.toggle_readable_width(),
+            ),
+        ))
+        .child(
+            text(t.scroll_size_hint)
+                .font(type_::body())
+                .color(p.faint)
+                .wrap()
+                .pl(24.0),
+        )
+}
+
+fn general_tab(s: &State, p: &Palette, t: &Strings) -> El {
+    col()
+        .w_full()
+        .gap(6.0)
+        .child(el().h(2.0))
+        .child(section_title(p, &icons::GLOBE, t.language))
+        .child(setting_row(
+            p,
+            &icons::GLOBE,
+            t.interface,
+            segmented(
+                s,
+                p,
+                "lang",
+                &[
+                    (
+                        t.system,
+                        matches!(s.lang_setting, LangSetting::System),
+                        LangSetting::System as u8,
+                    ),
+                    (
+                        "Español",
+                        matches!(s.lang_setting, LangSetting::Es),
+                        LangSetting::Es as u8,
+                    ),
+                    (
+                        "English",
+                        matches!(s.lang_setting, LangSetting::En),
+                        LangSetting::En as u8,
+                    ),
+                ],
+            ),
+        ))
+        .child(el().h(2.0))
+        .child(section_title(p, &icons::SETTINGS, t.general))
+        .child(setting_row(
+            p,
+            &icons::WINDOW,
+            t.window_controls,
+            toggle_switch(
+                p,
+                t,
+                "toggle-window-controls",
+                t.window_controls,
+                Some(t.inside_app),
+                s.window_controls_inside,
+                |s: &mut State| s.toggle_window_controls(),
+            ),
+        ))
+        .child(setting_row(
+            p,
+            &icons::COMMAND,
+            t.quick_capture_shortcut,
+            toggle_switch(
+                p,
+                t,
+                "toggle-quick-shortcut",
+                t.quick_capture_shortcut,
+                Some("Ctrl+Alt+N"),
+                s.quick_capture_shortcut,
+                |s: &mut State| s.toggle_quick_capture_shortcut(),
+            ),
+        ))
+        .child(setting_row(
+            p,
+            &icons::HISTORY,
+            t.auto_backups,
+            toggle_switch(
+                p,
+                t,
+                "toggle-auto-backups",
+                t.auto_backups,
+                None,
+                s.auto_backups,
+                |s: &mut State| s.toggle_auto_backups(),
+            ),
+        ))
+        .child(el().w_full().h(1.0).fill(p.border))
+        .child(
+            row()
+                .key("settings-about")
+                .w_full()
+                .center_y()
+                .gap(7.0)
+                .child(icon(&icons::INFO, 12.0).color(p.faint))
+                .child(
+                    text(format!("Kyanote {}", env!("CARGO_PKG_VERSION")))
+                        .font(type_::section())
+                        .color(p.faint),
+                )
+                .child(text("·").font(type_::section()).color(p.faint))
+                .child(text("Rust + Rune").font(type_::section()).color(p.faint))
+                .child(el().grow(1.0))
+                .child(
+                    row()
+                        .key("about-github")
+                        .role("button")
+                        .focusable(true)
+                        .label("GitHub")
+                        .h(22.0)
+                        .px(6.0)
+                        .gap(4.0)
+                        .center_y()
+                        .radius(5.0)
+                        .hover(p.hover)
+                        .on_press_tx(|_: &mut State, tx: &mut Tx| {
+                            let _ = tx.open_url("https://github.com/steverova/kyanote");
+                        })
+                        .micro_press()
+                        .child(icon(&icons::EXTERNAL, 11.0).color(p.faint))
+                        .child(text("GitHub").font(type_::section()).color(p.faint)),
+                ),
+        )
 }
 
 fn header(s: &State, p: &Palette, t: &Strings) -> El {
@@ -372,6 +407,7 @@ fn segmented(s: &State, p: &Palette, group: &'static str, items: &[(&str, bool, 
 
 fn set_choice(s: &mut State, group: &str, value: u8, tx: &mut Tx) {
     match group {
+        "settings-tab" => s.settings_tab = value.min(2),
         "theme" => {
             let setting = match value {
                 1 => ThemeSetting::Light,

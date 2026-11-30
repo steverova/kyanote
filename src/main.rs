@@ -133,14 +133,6 @@ mod tests {
         rt.frame(0.01);
     }
 
-    fn scroll(rt: &mut Runtime<state::State>, key: &str, dy: f32) {
-        let (x, y) = rt
-            .find(key)
-            .unwrap_or_else(|| panic!("missing element {key:?}"));
-        rt.wheel(x, y, dy);
-        rt.frame(0.01);
-    }
-
     #[test]
     fn tree_typing_shortcuts_and_settings_work() {
         let env = Env {
@@ -169,10 +161,9 @@ mod tests {
         rt.state.settings_open = true;
         rt.invalidate();
         rt.frame(0.0);
-        click(&mut rt, "seg-lang-1");
-        assert_eq!(rt.state.lang, i18n::Lang::Es, "Spanish is selected");
         click(&mut rt, "accent-2");
         assert_eq!(rt.state.accent, 2, "the violet accent is selected");
+        click(&mut rt, "seg-settings-tab-1");
         let before = rt.state.editor_size;
         click(&mut rt, "size-up");
         assert!(
@@ -190,9 +181,11 @@ mod tests {
             "toggling wrap leaves line numbers alone"
         );
         let readable = rt.state.readable_width;
-        scroll(&mut rt, "settings-body", -240.0);
         click(&mut rt, "toggle-readable");
         assert_eq!(rt.state.readable_width, !readable, "readable width toggle");
+        click(&mut rt, "seg-settings-tab-2");
+        click(&mut rt, "seg-lang-1");
+        assert_eq!(rt.state.lang, i18n::Lang::Es, "Spanish is selected");
         click(&mut rt, "settings-done");
         assert!(!rt.state.settings_open, "Done closes settings");
 

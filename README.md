@@ -149,7 +149,8 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
 - **Readable line length** for long lines, and **font size on the fly** with
   `⌘/Ctrl + scroll`.
 - **Two size controls in Settings:** editor text size (`10–28 pt`, also `⌘/Ctrl + scroll`) and
-  interface size (`80–150%`) for the sidebar, toolbar, menus, dialogs and panels.
+  interface size (`80–150%`) for the sidebar, toolbar, menus, dialogs and panels. Settings is split
+  into **Appearance**, **Editor** and **General** tabs.
 - **Unified undo/redo** across Source and Hybrid: undoing in Hybrid walks the document history.
 - **Native Mermaid diagrams** through `rune-mermaid` (flowchart, sequence, state, class, ER,
   gantt, pie, mindmap, timeline, git graph, and more). No embedded JavaScript engine.
@@ -410,7 +411,7 @@ and inserts blank rows under soft wraps, keeping numbers aligned to source lines
 
 ## Status
 
-Kyanote is at **0.6.0**. The editor, vault, search, graph, export, board, and Linux packaging are usable;
+Kyanote is at **0.6.1**. The editor, vault, search, graph, export, board, and Linux packaging are usable;
 the board is still marked experimental and evolves quickly.
 
 The product plan, phases, and known trade-offs are in [`PLAN.md`](PLAN.md). Packaging details are

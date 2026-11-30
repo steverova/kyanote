@@ -483,6 +483,7 @@ pub struct State {
     pub history_forward: Vec<String>,
     pub navigating: bool,
     pub settings_open: bool,
+    pub settings_tab: u8,
     pub lang_setting: LangSetting,
     pub lang: Lang,
     pub theme_setting: ThemeSetting,
@@ -755,6 +756,7 @@ pub fn init() -> State {
         history_forward: Vec::new(),
         navigating: false,
         settings_open: false,
+        settings_tab: 0,
         lang_setting,
         lang: lang_setting.resolve(),
         theme_setting,
@@ -5420,6 +5422,8 @@ pub fn scenes() -> &'static [Scene] {
         ("welcome-es", welcome_es_scene),
         ("settings-open", settings_scene),
         ("settings-en", settings_en_scene),
+        ("settings-editor-en", settings_editor_en_scene),
+        ("settings-general-en", settings_general_en_scene),
         ("source", source_scene),
         ("source-en", source_en_scene),
         ("switcher", switcher_scene),
@@ -5477,6 +5481,16 @@ fn settings_scene(s: &mut State) {
 fn settings_en_scene(s: &mut State) {
     demo_en(s);
     s.settings_open = true;
+}
+
+fn settings_editor_en_scene(s: &mut State) {
+    settings_en_scene(s);
+    s.settings_tab = 1;
+}
+
+fn settings_general_en_scene(s: &mut State) {
+    settings_en_scene(s);
+    s.settings_tab = 2;
 }
 
 fn welcome_es_scene(s: &mut State) {
