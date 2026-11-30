@@ -1,6 +1,6 @@
 # Kyanote completion loop
 
-> **Release policy:** v0.6.1 is published. Bump, push, tag and release only when the user asks.
+> **Release policy:** v0.6.2 is published. Bump, push, tag and release only when the user asks.
 > Work locally and keep this checklist current.
 
 ## P0 — Editor core
