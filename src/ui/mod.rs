@@ -1,6 +1,5 @@
 //! Kyanote's screens and shared chrome.
 
-use rune::tok::type_;
 use rune::{Color, Cx, Drag, El, Icon, Phase, Tx, col, el, icon, row, spacer, text};
 
 use crate::icons;
@@ -32,6 +31,7 @@ pub mod switcher;
 pub mod table_editor;
 pub mod toolbar;
 pub mod trash;
+pub(crate) mod type_;
 pub mod vault_menu;
 pub mod vault_switcher;
 pub mod welcome;
@@ -82,10 +82,10 @@ pub fn workspace(s: &State, p: &Palette, dark: bool, cx: &mut Cx<State>) -> El {
         .child(
             text("Kyanote")
                 .key("brand")
-                .font(type_::TITLE)
+                .font(type_::title())
                 .color(p.accent),
         )
-        .child(text("·").font(type_::BODY).color(p.faint))
+        .child(text("·").font(type_::body()).color(p.faint))
         .child(icon_button(
             "go-back",
             &icons::ARROW_LEFT,
@@ -107,7 +107,7 @@ pub fn workspace(s: &State, p: &Palette, dark: bool, cx: &mut Cx<State>) -> El {
         .child(
             text(title)
                 .key("note-title")
-                .font(type_::LABEL)
+                .font(type_::label())
                 .color(p.text)
                 .truncate()
                 .grow(1.0),
@@ -184,11 +184,11 @@ pub fn workspace(s: &State, p: &Palette, dark: bool, cx: &mut Cx<State>) -> El {
         .child(
             text(format!("{} {}", s.word_count(), t.words.to_lowercase()))
                 .key("words")
-                .font(type_::SECTION)
+                .font(type_::section())
                 .color(p.faint),
         )
-        .child(text("·").font(type_::SECTION).color(p.faint))
-        .child(text(t.markdown).font(type_::SECTION).color(p.faint))
+        .child(text("·").font(type_::section()).color(p.faint))
+        .child(text(t.markdown).font(type_::section()).color(p.faint))
         .child(spacer())
         .child(
             text(if s.dirty {
@@ -199,7 +199,7 @@ pub fn workspace(s: &State, p: &Palette, dark: bool, cx: &mut Cx<State>) -> El {
                 s.status_text()
             })
             .key("status")
-            .font(type_::SECTION)
+            .font(type_::section())
             .color(if s.dirty {
                 p.accent
             } else if s.error.is_some() {
@@ -335,7 +335,7 @@ pub fn icon_label_button(
         .on_press_tx(f)
         .micro_press()
         .child(icon(glyph, 14.0).color(p.muted))
-        .child(text(shown).font(type_::LABEL).color(p.muted))
+        .child(text(shown).font(type_::label()).color(p.muted))
 }
 
 pub fn icon_toggle(

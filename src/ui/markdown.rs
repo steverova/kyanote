@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{El, Image, Tx, col, el, icon, row, text};
 use rune_kit::{Markdown, MarkdownStyle};
 
@@ -166,7 +166,7 @@ pub fn render(s: &State, p: &Palette, dark: bool, source: &str, interactive_task
                         .center_y()
                         .fill(palette.sidebar)
                         .border_sides([1.0, 1.0, 0.0, 1.0], palette.border)
-                        .child(text(language).font(type_::SECTION).color(palette.faint))
+                        .child(text(language).font(type_::section()).color(palette.faint))
                         .child(el().grow(1.0))
                         .child({
                             let index = frame.index;
@@ -198,7 +198,7 @@ pub fn render(s: &State, p: &Palette, dark: bool, source: &str, interactive_task
                                         .child(icon(&icons::CHECK, 11.0).color(palette.accent))
                                         .child(
                                             text(copied_label)
-                                                .font(type_::SECTION)
+                                                .font(type_::section())
                                                 .color(palette.accent),
                                         ),
                                 );
@@ -206,7 +206,9 @@ pub fn render(s: &State, p: &Palette, dark: bool, source: &str, interactive_task
                                 button = button
                                     .child(icon(&icons::COPY, 11.0).color(palette.faint))
                                     .child(
-                                        text(copy_label).font(type_::SECTION).color(palette.faint),
+                                        text(copy_label)
+                                            .font(type_::section())
+                                            .color(palette.faint),
                                     );
                             }
                             button

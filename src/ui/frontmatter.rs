@@ -1,6 +1,6 @@
 //! Frontmatter editor: the YAML block at the top of a note.
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{El, TextStyle, Tx, col, el, row, text, text_input};
 
 use crate::motion::MicroMotion;
@@ -12,7 +12,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
         return el();
     };
     let t = s.t();
-    let field = text_input(edit, TextStyle::new(13.5, 400.0).lh(21.0))
+    let field = text_input(edit, type_::scaled(TextStyle::new(13.5, 400.0).lh(21.0)))
         .key("frontmatter-input")
         .autofocus()
         .w_full()
@@ -31,10 +31,10 @@ pub fn overlay(s: &State, p: &Palette) -> El {
         .border(1.0, p.border)
         .shadow(24.0, 50.0, rune::Color::BLACK.alpha(0.38))
         .micro_dialog()
-        .child(text(t.edit_properties).font(type_::TITLE).color(p.text))
+        .child(text(t.edit_properties).font(type_::title()).color(p.text))
         .child(
             text(t.frontmatter_hint)
-                .font(type_::SECTION)
+                .font(type_::section())
                 .color(p.faint)
                 .wrap(),
         )
@@ -108,7 +108,7 @@ fn button(
         .on_press_tx(f)
         .child(
             text(label)
-                .font(type_::LABEL)
+                .font(type_::label())
                 .color(if primary { p.editor } else { p.text }),
         )
 }

@@ -124,4 +124,5 @@
 - [x] Source-mode Live Preview toggle and tag rename across the vault.
 - [x] Automatic backups of notes, attachments and boards; bulk writes snapshot history.
 - [x] Graph filter and live board connectors.
-- [x] 139 tests passing; `fmt` and `clippy` clean.
+- [x] Interface size setting (80–150%) and inline Hybrid editing without a floating card.
+- [x] 140 tests passing; `fmt` and `clippy` clean.

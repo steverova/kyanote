@@ -2,7 +2,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{El, TextStyle, Tx, col, el, row, text, text_input};
 
 use crate::icons;
@@ -47,7 +47,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
             .into_iter()
             .map(|(label, weight)| {
                 text(label)
-                    .font(type_::SECTION)
+                    .font(type_::section())
                     .color(p.faint)
                     .w(0.0)
                     .grow(weight)
@@ -59,7 +59,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
     if notes.is_empty() {
         rows = rows.child(
             text(t.bases_placeholder)
-                .font(type_::BODY)
+                .font(type_::body())
                 .color(p.faint)
                 .padding(18.0),
         );
@@ -115,7 +115,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                 .gap(8.0)
                 .center_y()
                 .child(rune::icon(&icons::TABLE, 16.0).color(p.accent))
-                .child(text(t.bases).font(type_::TITLE).color(p.text).grow(1.0))
+                .child(text(t.bases).font(type_::title()).color(p.text).grow(1.0))
                 .child(
                     row()
                         .key("bases-close")
@@ -155,7 +155,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
 
 fn cell(value: String, weight: f32, color: rune::Color) -> El {
     text(value)
-        .font(type_::SECTION)
+        .font(type_::section())
         .color(color)
         .truncate()
         .w(0.0)

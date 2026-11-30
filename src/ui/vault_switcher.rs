@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{El, Tx, col, el, icon, row, text};
 
 use super::open_folder;
@@ -20,7 +20,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
         list = list.child(
             text(t.vaults_empty)
                 .key("vaults-empty")
-                .font(type_::SECTION)
+                .font(type_::section())
                 .color(p.faint)
                 .padding(10.0)
                 .wrap(),
@@ -71,10 +71,10 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                                 .gap(0.0)
                                 .grow(1.0)
                                 .min_w(0.0)
-                                .child(text(name).font(type_::LABEL).color(p.text).truncate())
+                                .child(text(name).font(type_::label()).color(p.text).truncate())
                                 .child(
                                     text(path.clone())
-                                        .font(type_::SECTION)
+                                        .font(type_::section())
                                         .color(p.faint)
                                         .truncate(),
                                 ),
@@ -115,7 +115,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                 .center_y()
                 .gap(8.0)
                 .child(icon(&icons::VAULTS, 16.0).color(p.accent))
-                .child(text(t.vaults).font(type_::TITLE).color(p.text).grow(1.0))
+                .child(text(t.vaults).font(type_::title()).color(p.text).grow(1.0))
                 .child(
                     row()
                         .key("vaults-close")
@@ -158,7 +158,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                 .child(icon(&icons::FOLDER_PLUS, 14.0).color(p.accent))
                 .child(
                     text(t.open_another)
-                        .font(type_::LABEL)
+                        .font(type_::label())
                         .color(p.muted)
                         .grow(1.0),
                 ),

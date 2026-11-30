@@ -1,6 +1,6 @@
 //! Native board: tools, infinite grid, drag-created shapes, selection, properties and pan/zoom.
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{
     Align, Color, Cursor, El, Icon, Key, KeyEvent, LineCap, Phase, ScrollSpec, Shape, TextStyle,
     Tx, canvas_with, col, el, icon, row, text, text_input,
@@ -273,7 +273,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
             .child(
                 text(format!("{:.0}%", s.board_zoom * 100.0))
                     .key("board-zoom-value")
-                    .font(type_::SECTION)
+                    .font(type_::section())
                     .color(p.muted)
                     .w(42.0)
                     .center(),
@@ -310,8 +310,12 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         .fill(p.sidebar)
         .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
         .child(icon(&icons::BOARD, 16.0).color(p.accent))
-        .child(text(t.board_experimental).font(type_::TITLE).color(p.text))
-        .child(text(t.board_hint).font(type_::SECTION).color(p.faint))
+        .child(
+            text(t.board_experimental)
+                .font(type_::title())
+                .color(p.text),
+        )
+        .child(text(t.board_hint).font(type_::section()).color(p.faint))
         .child(el().grow(1.0))
         .child(
             row()
@@ -769,13 +773,13 @@ fn body_with_hint(card: &BoardCard, p: &Palette, dark: bool, hint: &str) -> El {
                         .gap(6.0)
                         .child(
                             text(card.label.clone())
-                                .font(type_::LABEL)
+                                .font(type_::label())
                                 .color(p.text)
                                 .align(text_align(card.align)),
                         )
                         .children(
                             (!hint.is_empty())
-                                .then(|| text(hint).font(type_::SECTION).color(p.faint).wrap()),
+                                .then(|| text(hint).font(type_::section()).color(p.faint).wrap()),
                         ),
                 );
             border_style(body, card)
@@ -1040,7 +1044,7 @@ fn properties(s: &State, p: &Palette, dark: bool, card: &BoardCard, _index: usiz
     if count > 1 {
         panel = panel.child(
             text(format!("{count} selected"))
-                .font(type_::SECTION)
+                .font(type_::section())
                 .color(p.accent),
         );
     }
@@ -1208,7 +1212,7 @@ fn properties(s: &State, p: &Palette, dark: bool, card: &BoardCard, _index: usiz
 }
 
 fn label(p: &Palette, text_value: &str) -> El {
-    text(text_value).font(type_::SECTION).color(p.faint)
+    text(text_value).font(type_::section()).color(p.faint)
 }
 
 fn swatches(
@@ -1293,7 +1297,7 @@ fn chip(p: &Palette, label: &'static str, on: bool, f: impl Fn(&mut State) + 'st
         .micro_press()
         .child(
             text(label)
-                .font(type_::SECTION)
+                .font(type_::section())
                 .color(if on { p.accent } else { p.muted }),
         )
 }
@@ -1372,7 +1376,7 @@ fn zoom_button(
         .hover(p.hover)
         .on_press(f)
         .micro_press()
-        .child(text(label).font(type_::SECTION).color(p.muted))
+        .child(text(label).font(type_::section()).color(p.muted))
 }
 
 fn zoom_icon(

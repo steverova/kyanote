@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{Cx, El, SurfaceFit, TextStyle, Tx, col, el, icon, row, spacer, text};
 
 use super::open_folder;
@@ -52,7 +52,7 @@ pub fn view(s: &State, p: &Palette, cx: &mut Cx<State>) -> El {
         .fill(p.bg)
         .window_drag()
         .micro_chrome()
-        .child(text("Kyanote").font(type_::TITLE).color(p.accent))
+        .child(text("Kyanote").font(type_::title()).color(p.accent))
         .child(spacer());
     if inside {
         titlebar = titlebar.child(super::window_controls(maximized, p, t));
@@ -83,10 +83,15 @@ pub fn view(s: &State, p: &Palette, cx: &mut Cx<State>) -> El {
                         .gap(1.0)
                         .grow(1.0)
                         .min_w(0.0)
-                        .child(text(name).font(type_::LABEL).color(p.text).truncate())
-                        .child(text(display).font(type_::SECTION).color(p.faint).truncate()),
+                        .child(text(name).font(type_::label()).color(p.text).truncate())
+                        .child(
+                            text(display)
+                                .font(type_::section())
+                                .color(p.faint)
+                                .truncate(),
+                        ),
                 )
-                .child(text("→").font(type_::LABEL).color(p.faint)),
+                .child(text("→").font(type_::label()).color(p.faint)),
         );
     }
 
@@ -104,7 +109,7 @@ pub fn view(s: &State, p: &Palette, cx: &mut Cx<State>) -> El {
         .hover(p.accent.alpha(0.88))
         .on_press_tx(|s: &mut State, tx: &mut Tx| open_folder(tx, s.t().open_vault_title))
         .child(icon(&icons::FOLDER_OPEN, 16.0).color(p.editor))
-        .child(text(t.open_vault).font(type_::TITLE).color(p.editor));
+        .child(text(t.open_vault).font(type_::title()).color(p.editor));
 
     let status = s.status_text();
     let status = match &s.status {
@@ -149,16 +154,21 @@ pub fn view(s: &State, p: &Palette, cx: &mut Cx<State>) -> El {
                                                 .font(TextStyle::new(26.0, 650.0))
                                                 .color(p.text),
                                         )
-                                        .child(text(t.tagline).font(type_::BODY).color(p.muted)),
+                                        .child(text(t.tagline).font(type_::body()).color(p.muted)),
                                 )
                                 .child(spacer()),
                         )
-                        .child(text(t.welcome_body).font(type_::BODY).color(p.muted).wrap())
+                        .child(
+                            text(t.welcome_body)
+                                .font(type_::body())
+                                .color(p.muted)
+                                .wrap(),
+                        )
                         .child(open)
                         .child(if s.recent.is_empty() {
                             text(t.no_recents)
                                 .key("no-recents")
-                                .font(type_::SECTION)
+                                .font(type_::section())
                                 .color(p.faint)
                                 .wrap()
                         } else {
@@ -166,22 +176,22 @@ pub fn view(s: &State, p: &Palette, cx: &mut Cx<State>) -> El {
                                 .key("recent-wrap")
                                 .w_full()
                                 .gap(4.0)
-                                .child(text(t.recent).font(type_::SECTION).color(p.faint))
+                                .child(text(t.recent).font(type_::section()).color(p.faint))
                                 .child(recents)
                         })
                         .child(if status.is_empty() {
-                            text("").font(type_::SECTION)
+                            text("").font(type_::section())
                         } else {
                             text(status)
                                 .key("welcome-status")
-                                .font(type_::SECTION)
+                                .font(type_::section())
                                 .color(p.accent)
                         }),
                 )
                 .child(
                     text(t.shortcuts)
                         .key("welcome-keys")
-                        .font(type_::SECTION)
+                        .font(type_::section())
                         .color(p.faint),
                 ),
         )

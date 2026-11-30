@@ -130,8 +130,9 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
 - **Source and Hybrid mode** with a format toolbar: bold, italic, headings, lists, quote, code,
   Mermaid, callouts, links, images, tables, separators, properties, undo/redo, and clear
   formatting. Inline formats are toggles: pressing bold twice restores the original text.
-- **Hybrid mode:** each block renders as preview; click one block to edit only that block, with
-  the same toolbar targeting the active block. Inside the active block, non-active lines hide
+- **Hybrid mode:** each block renders as preview; click one block to edit it **in place**, with the
+  same font, size, line height and indentation as the rendered block and no floating card around
+  it. The same toolbar targets the active block. Inside the active block, non-active lines hide
   inline markers and keep bold/italic/code styling, while the caret line shows the raw Markdown.
   Tables open **inline** in the block as a cell grid, not in a modal or raw pipes.
 - **Live Preview in Source mode:** headings, bold, italic, strike, code, highlight, and wikilinks
@@ -147,6 +148,8 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
   leaves wrapped continuation rows blank, so both can stay on at the same time.
 - **Readable line length** for long lines, and **font size on the fly** with
   `⌘/Ctrl + scroll`.
+- **Two size controls in Settings:** editor text size (`10–28 pt`, also `⌘/Ctrl + scroll`) and
+  interface size (`80–150%`) for the sidebar, toolbar, menus, dialogs and panels.
 - **Unified undo/redo** across Source and Hybrid: undoing in Hybrid walks the document history.
 - **Native Mermaid diagrams** through `rune-mermaid` (flowchart, sequence, state, class, ER,
   gantt, pie, mindmap, timeline, git graph, and more). No embedded JavaScript engine.

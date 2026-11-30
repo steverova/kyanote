@@ -1,6 +1,6 @@
 //! Suggestions while typing `[[`: pick a note or create one.
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{El, ScrollSpec, Tx, col, el, icon, row, text};
 
 use crate::icons;
@@ -39,7 +39,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                 .child(icon(&icons::PLUS, 14.0).color(p.accent))
                 .child(
                     text(label)
-                        .font(type_::LABEL)
+                        .font(type_::label())
                         .color(p.text)
                         .truncate()
                         .grow(1.0),
@@ -49,7 +49,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
         list = list.child(
             text(t.link_none)
                 .key("link-none")
-                .font(type_::SECTION)
+                .font(type_::section())
                 .color(p.faint)
                 .padding(8.0),
         );
@@ -92,18 +92,21 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                         .min_w(0.0)
                         .child(
                             text(note.title.clone())
-                                .font(type_::LABEL)
+                                .font(type_::label())
                                 .color(p.text)
                                 .truncate(),
                         )
                         .children(parent.map(|parent| {
-                            text(parent).font(type_::SECTION).color(p.faint).truncate()
+                            text(parent)
+                                .font(type_::section())
+                                .color(p.faint)
+                                .truncate()
                         })),
                 )
                 .child(if selected {
-                    text("↵").font(type_::SECTION).color(p.faint)
+                    text("↵").font(type_::section()).color(p.faint)
                 } else {
-                    text("").font(type_::SECTION)
+                    text("").font(type_::section())
                 }),
         );
     }
@@ -127,7 +130,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                 .center_y()
                 .gap(6.0)
                 .child(icon(&icons::LINK, 12.0).color(p.accent))
-                .child(text(t.link_hint).font(type_::SECTION).color(p.faint)),
+                .child(text(t.link_hint).font(type_::section()).color(p.faint)),
         )
         .child(
             list.scroll(ScrollSpec {

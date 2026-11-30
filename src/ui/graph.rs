@@ -1,6 +1,6 @@
 //! A basic local/global note graph drawn with Rune's vector shapes.
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{
     Color, El, LineCap, Shape, TextStyle, Tx, canvas, col, el, icon, row, text, text_input,
 };
@@ -78,7 +78,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
         graph = graph.child(
             text(note.title.clone())
                 .key(format!("graph-label-{index}"))
-                .font(type_::SECTION)
+                .font(type_::section())
                 .color(if current { p.text } else { p.faint })
                 .absolute(x + 9.0, y - 7.0),
         );
@@ -105,7 +105,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                     } else {
                         t.graph_local
                     })
-                    .font(type_::TITLE)
+                    .font(type_::title())
                     .color(p.text)
                     .grow(1.0),
                 )
@@ -126,20 +126,23 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                 ),
         )
         .child(
-            text_input(&s.graph_query, TextStyle::new(14.0, 400.0).lh(20.0))
-                .key("graph-filter")
-                .single_line()
-                .w_full()
-                .label(t.graph_filter)
-                .placeholder(t.graph_filter, p.faint)
-                .color(p.text)
-                .caret(p.accent, p.accent.alpha(0.24))
-                .on_edit(|s: &mut State| &mut s.graph_query),
+            text_input(
+                &s.graph_query,
+                type_::scaled(TextStyle::new(14.0, 400.0).lh(20.0)),
+            )
+            .key("graph-filter")
+            .single_line()
+            .w_full()
+            .label(t.graph_filter)
+            .placeholder(t.graph_filter, p.faint)
+            .color(p.text)
+            .caret(p.accent, p.accent.alpha(0.24))
+            .on_edit(|s: &mut State| &mut s.graph_query),
         )
         .child(if count == 0 {
             el().h(H)
                 .center()
-                .child(text(t.graph_empty).font(type_::BODY).color(p.faint))
+                .child(text(t.graph_empty).font(type_::body()).color(p.faint))
         } else {
             graph
         });
@@ -169,7 +172,7 @@ fn toggle(key: &'static str, label: &str, selected: bool, p: &Palette) -> El {
         .on_press(move |s: &mut State| s.graph_global = key == "graph-global")
         .child(
             text(label)
-                .font(type_::SECTION)
+                .font(type_::section())
                 .color(if selected { p.accent } else { p.muted }),
         )
 }

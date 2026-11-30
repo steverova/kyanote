@@ -2,7 +2,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{El, col, el, icon, row, text};
 
 use crate::icons;
@@ -20,7 +20,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
     if s.history_entries.is_empty() {
         list = list.child(
             text(t.history_empty)
-                .font(type_::BODY)
+                .font(type_::body())
                 .color(p.faint)
                 .padding(18.0),
         );
@@ -40,7 +40,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                 .child(icon(&icons::CLOCK, 14.0).color(p.muted))
                 .child(
                     text(age(now.saturating_sub(entry.at)))
-                        .font(type_::SECTION)
+                        .font(type_::section())
                         .color(p.text)
                         .grow(1.0),
                 )
@@ -57,7 +57,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                         .fill(p.accent_soft)
                         .on_press(move |s: &mut State| s.restore_history(id))
                         .micro_press()
-                        .child(text(t.restore).font(type_::SECTION).color(p.accent)),
+                        .child(text(t.restore).font(type_::section()).color(p.accent)),
                 ),
         );
     }
@@ -79,10 +79,10 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                 .center_y()
                 .gap(8.0)
                 .child(icon(&icons::HISTORY, 16.0).color(p.accent))
-                .child(text(t.history).font(type_::TITLE).color(p.text).grow(1.0))
+                .child(text(t.history).font(type_::title()).color(p.text).grow(1.0))
                 .child(
                     text(s.history_path.rsplit('/').next().unwrap_or(&s.history_path))
-                        .font(type_::SECTION)
+                        .font(type_::section())
                         .color(p.faint),
                 )
                 .child(

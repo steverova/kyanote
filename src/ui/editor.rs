@@ -1,6 +1,6 @@
 //! The note pane: tabs, the source editor and the rendered preview.
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{Align, El, Family, ScrollSpec, TextStyle, Tx, col, el, icon, row, text, text_input};
 
 use crate::i18n::Strings;
@@ -99,7 +99,11 @@ fn tab_bar(s: &State, p: &Palette, t: &Strings) -> El {
             })
             .child(
                 text(title)
-                    .font(if active { type_::TITLE } else { type_::LABEL })
+                    .font(if active {
+                        type_::title()
+                    } else {
+                        type_::label()
+                    })
                     .color(if active { p.text } else { p.muted })
                     .truncate()
                     .grow(1.0),
@@ -188,7 +192,7 @@ fn external_banner(s: &State, p: &Palette) -> El {
         .child(icon(&icons::INFO, 15.0).color(p.accent))
         .child(
             text(t.external_change)
-                .font(type_::SECTION)
+                .font(type_::section())
                 .color(p.text)
                 .grow(1.0),
         )
@@ -205,7 +209,7 @@ fn external_banner(s: &State, p: &Palette) -> El {
                 .fill(p.accent)
                 .on_press_tx(|s: &mut State, tx: &mut Tx| s.reload_external_change(tx))
                 .micro_press()
-                .child(text(t.reload).font(type_::SECTION).color(p.editor)),
+                .child(text(t.reload).font(type_::section()).color(p.editor)),
         )
         .child(
             row()
@@ -240,7 +244,7 @@ fn split_pane(s: &State, p: &Palette, dark: bool, split: &crate::state::SplitPre
         super::markdown::render(s, p, dark, &s.editor.text, false)
     } else if split.text.is_empty() {
         text(t.loading_note)
-            .font(type_::BODY)
+            .font(type_::body())
             .color(p.faint)
             .padding(24.0)
     } else {
@@ -258,7 +262,7 @@ fn split_pane(s: &State, p: &Palette, dark: bool, split: &crate::state::SplitPre
         .child(icon(&icons::FILE_TEXT, 13.0).color(p.muted))
         .child(
             text(title)
-                .font(type_::LABEL)
+                .font(type_::label())
                 .color(p.muted)
                 .truncate()
                 .grow(1.0),
@@ -281,7 +285,7 @@ fn split_pane(s: &State, p: &Palette, dark: bool, split: &crate::state::SplitPre
                     s.open_note(&path, tx);
                 })
                 .micro_press()
-                .child(text(t.edit).font(type_::SECTION).color(p.accent)),
+                .child(text(t.edit).font(type_::section()).color(p.accent)),
         );
     }
     head = head.child(
@@ -513,5 +517,5 @@ fn centered(p: &Palette, message: &str) -> El {
         .min_h(0.0)
         .center()
         .padding(40.0)
-        .child(text(message).font(type_::BODY).color(p.faint).wrap())
+        .child(text(message).font(type_::body()).color(p.faint).wrap())
 }

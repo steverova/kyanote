@@ -1,6 +1,6 @@
 //! System font picker: search the installed families and choose one for the editor.
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{El, Icon, ScrollSpec, TextStyle, Tx, col, el, icon, row, text, text_input};
 
 use crate::icons;
@@ -10,22 +10,25 @@ use crate::theme::Palette;
 
 pub fn overlay(s: &State, p: &Palette) -> El {
     let t = s.t();
-    let field = text_input(&s.font_query, TextStyle::new(15.0, 400.0).lh(21.0))
-        .key("font-query")
-        .autofocus()
-        .single_line()
-        .w_full()
-        .label(t.choose_font)
-        .color(p.text)
-        .placeholder(t.font_search, p.faint)
-        .caret(p.accent, p.accent.alpha(0.24))
-        .on_edit(|s: &mut State| &mut s.font_query)
-        .on_submit(|s: &mut State, _: &mut Tx| {
-            let first = s.filtered_fonts().first().map(|(name, _)| name.clone());
-            if let Some(name) = first {
-                s.choose_system_font(name);
-            }
-        });
+    let field = text_input(
+        &s.font_query,
+        type_::scaled(TextStyle::new(15.0, 400.0).lh(21.0)),
+    )
+    .key("font-query")
+    .autofocus()
+    .single_line()
+    .w_full()
+    .label(t.choose_font)
+    .color(p.text)
+    .placeholder(t.font_search, p.faint)
+    .caret(p.accent, p.accent.alpha(0.24))
+    .on_edit(|s: &mut State| &mut s.font_query)
+    .on_submit(|s: &mut State, _: &mut Tx| {
+        let first = s.filtered_fonts().first().map(|(name, _)| name.clone());
+        if let Some(name) = first {
+            s.choose_system_font(name);
+        }
+    });
 
     let mut list = col().key("font-list").w_full().gap(1.0).padding(4.0);
     let current_default = s.editor_font_name.is_none();
@@ -62,7 +65,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
     list = list.child(
         text(t.font_system)
             .key("font-system")
-            .font(type_::SECTION)
+            .font(type_::section())
             .color(p.faint)
             .padding(6.0),
     );
@@ -104,7 +107,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                 .child(icon(&icons::FONT, 16.0).color(p.accent))
                 .child(
                     text(t.choose_font)
-                        .font(type_::TITLE)
+                        .font(type_::title())
                         .color(p.text)
                         .grow(1.0),
                 )
@@ -167,13 +170,17 @@ fn choice(
         .child(icon(glyph, 14.0).color(if selected { p.accent } else { p.faint }))
         .child(
             text(label.to_string())
-                .font(type_::LABEL)
+                .font(type_::label())
                 .color(p.text)
                 .truncate()
                 .grow(1.0),
         );
     if let Some(detail) = detail {
-        item = item.child(text(detail.to_string()).font(type_::SECTION).color(p.faint));
+        item = item.child(
+            text(detail.to_string())
+                .font(type_::section())
+                .color(p.faint),
+        );
     }
     if selected {
         item = item.child(icon(&icons::CHECK, 14.0).color(p.accent));

@@ -1,6 +1,6 @@
 //! Full-text and `#tag` search across the vault.
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{El, ScrollSpec, TextStyle, Tx, col, el, icon, row, text, text_input};
 
 use crate::icons;
@@ -12,45 +12,51 @@ pub fn overlay(s: &State, p: &Palette) -> El {
     let Some(search) = &s.search else { return el() };
     let t = s.t();
 
-    let field = text_input(&search.query, TextStyle::new(16.0, 400.0).lh(22.0))
-        .key("search-input")
-        .autofocus()
-        .single_line()
-        .w_full()
-        .label(t.search_all)
-        .color(p.text)
-        .placeholder(t.search_all_placeholder, p.faint)
-        .caret(p.accent, p.accent.alpha(0.24))
-        .on_edit(|s: &mut State| &mut s.search.as_mut().expect("search open").query)
-        .on_input_change(|s: &mut State, _: &mut Tx| s.search_changed())
-        .on_input_key(|s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx| s.search_key(ev, tx))
-        .on_submit(|s: &mut State, tx: &mut Tx| {
-            let path = s
-                .search
-                .as_ref()
-                .and_then(|search| search.hits.first())
-                .map(|hit| hit.path.clone());
-            if let Some(path) = path {
-                s.search = None;
-                s.open_note(&path, tx);
-            }
-        });
+    let field = text_input(
+        &search.query,
+        type_::scaled(TextStyle::new(16.0, 400.0).lh(22.0)),
+    )
+    .key("search-input")
+    .autofocus()
+    .single_line()
+    .w_full()
+    .label(t.search_all)
+    .color(p.text)
+    .placeholder(t.search_all_placeholder, p.faint)
+    .caret(p.accent, p.accent.alpha(0.24))
+    .on_edit(|s: &mut State| &mut s.search.as_mut().expect("search open").query)
+    .on_input_change(|s: &mut State, _: &mut Tx| s.search_changed())
+    .on_input_key(|s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx| s.search_key(ev, tx))
+    .on_submit(|s: &mut State, tx: &mut Tx| {
+        let path = s
+            .search
+            .as_ref()
+            .and_then(|search| search.hits.first())
+            .map(|hit| hit.path.clone());
+        if let Some(path) = path {
+            s.search = None;
+            s.open_note(&path, tx);
+        }
+    });
 
-    let replace_field = text_input(&search.replace, TextStyle::new(14.0, 400.0).lh(20.0))
-        .key("search-replace")
-        .single_line()
-        .w_full()
-        .label(t.replace_hint)
-        .color(p.text)
-        .placeholder(t.replace_hint, p.faint)
-        .caret(p.accent, p.accent.alpha(0.24))
-        .on_edit(|s: &mut State| &mut s.search.as_mut().expect("search open").replace)
-        .on_input_change(|s: &mut State, _: &mut Tx| {
-            if let Some(search) = &mut s.search {
-                search.confirm_replace = false;
-            }
-        })
-        .on_submit(|s: &mut State, tx: &mut Tx| s.replace_all(tx));
+    let replace_field = text_input(
+        &search.replace,
+        type_::scaled(TextStyle::new(14.0, 400.0).lh(20.0)),
+    )
+    .key("search-replace")
+    .single_line()
+    .w_full()
+    .label(t.replace_hint)
+    .color(p.text)
+    .placeholder(t.replace_hint, p.faint)
+    .caret(p.accent, p.accent.alpha(0.24))
+    .on_edit(|s: &mut State| &mut s.search.as_mut().expect("search open").replace)
+    .on_input_change(|s: &mut State, _: &mut Tx| {
+        if let Some(search) = &mut s.search {
+            search.confirm_replace = false;
+        }
+    })
+    .on_submit(|s: &mut State, tx: &mut Tx| s.replace_all(tx));
 
     let confirm_replace = search.confirm_replace;
     let replace_button = row()
@@ -82,7 +88,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
             } else {
                 t.replace_all
             })
-            .font(type_::LABEL)
+            .font(type_::label())
             .color(if confirm_replace { p.danger } else { p.accent }),
         );
 
@@ -97,7 +103,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
             results = results.child(
                 text(t.tags)
                     .key("search-tags-head")
-                    .font(type_::SECTION)
+                    .font(type_::section())
                     .color(p.faint)
                     .padding(6.0),
             );
@@ -120,11 +126,15 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                         .child(icon(&icons::HASH, 13.0).color(p.accent))
                         .child(
                             text(format!("#{tag}"))
-                                .font(type_::LABEL)
+                                .font(type_::label())
                                 .color(p.text)
                                 .grow(1.0),
                         )
-                        .child(text(count.to_string()).font(type_::SECTION).color(p.faint)),
+                        .child(
+                            text(count.to_string())
+                                .font(type_::section())
+                                .color(p.faint),
+                        ),
                 );
             }
         }
@@ -153,17 +163,22 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                         String::new()
                     }
                 ))
-                .font(type_::LABEL)
+                .font(type_::label())
                 .color(p.text)
                 .truncate(),
             );
             if let Some(parent) = parent {
-                labels = labels.child(text(parent).font(type_::SECTION).color(p.faint).truncate());
+                labels = labels.child(
+                    text(parent)
+                        .font(type_::section())
+                        .color(p.faint)
+                        .truncate(),
+                );
             }
             if !hit.snippet.is_empty() && hit.line > 0 {
                 labels = labels.child(
                     text(hit.snippet.clone())
-                        .font(type_::SECTION)
+                        .font(type_::section())
                         .color(p.muted)
                         .truncate(),
                 );
@@ -197,9 +212,9 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                     }))
                     .child(labels)
                     .child(if selected {
-                        text("↵").font(type_::SECTION).color(p.faint)
+                        text("↵").font(type_::section()).color(p.faint)
                     } else {
-                        text("").font(type_::SECTION)
+                        text("").font(type_::section())
                     }),
             );
         }
@@ -224,7 +239,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                 .child(icon(&icons::SEARCH, 16.0).color(p.accent))
                 .child(
                     text(t.search_all)
-                        .font(type_::TITLE)
+                        .font(type_::title())
                         .color(p.text)
                         .grow(1.0),
                 )
@@ -255,7 +270,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
         .children(confirm_replace.then(|| {
             text(t.confirm_replace_hint)
                 .key("replace-hint")
-                .font(type_::SECTION)
+                .font(type_::section())
                 .color(p.danger)
                 .padding(4.0)
         }))
@@ -282,7 +297,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
 fn hint(p: &Palette, message: &str) -> El {
     text(message)
         .key("search-hint")
-        .font(type_::SECTION)
+        .font(type_::section())
         .color(p.faint)
         .padding(8.0)
 }

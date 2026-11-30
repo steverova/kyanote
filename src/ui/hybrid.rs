@@ -1,7 +1,7 @@
 //! Hybrid view: every top-level block is rendered like preview; clicking one edits only that
 //! block. Tables open the grid editor instead of showing pipe syntax.
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{El, Family, ScrollSpec, TextStyle, Tx, col, el, row, text, text_input};
 
 use crate::blocks;
@@ -22,7 +22,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
             .h_full()
             .center()
             .gap(10.0)
-            .child(text(t.hybrid_empty).font(type_::BODY).color(p.faint))
+            .child(text(t.hybrid_empty).font(type_::body()).color(p.faint))
             .child(
                 row()
                     .key("hybrid-source")
@@ -35,7 +35,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                     .radius(6.0)
                     .fill(p.accent_soft)
                     .on_press(|s: &mut State| s.set_mode(Mode::Source))
-                    .child(text(t.source_mode).font(type_::LABEL).color(p.accent)),
+                    .child(text(t.source_mode).font(type_::label()).color(p.accent)),
             );
     }
 
@@ -56,7 +56,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         if s.hybrid_active == Some(index) {
             let field = text_input(
                 &s.hybrid_edit,
-                TextStyle::new(15.5, 400.0).lh(24.5).family(Family::Sans),
+                TextStyle::new(14.0, 400.0).lh(22.4).family(Family::Sans),
             )
             .key("hybrid-editor")
             .w_full()
@@ -76,7 +76,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
             })
             .on_input_key(|s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx| {
                 if ev.key == rune::Key::Escape {
-                    s.hybrid_active = None;
+                    s.close_hybrid();
                     true
                 } else if ev.is_command('z') {
                     if ev.mods.shift {
@@ -91,26 +91,9 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
             })
             .on_submit(|s: &mut State, tx: &mut Tx| s.newline(tx));
             pane = pane.child(
-                col()
-                    .key(format!("hybrid-edit-{index}"))
+                el().key(format!("hybrid-edit-{index}"))
                     .w_full()
-                    .gap(4.0)
-                    .padding(10.0)
-                    .radius(8.0)
-                    .fill(p.card)
-                    .border(1.0, p.accent)
-                    .child(
-                        row().w_full().justify_end().child(
-                            text("✓")
-                                .key("hybrid-done")
-                                .role("button")
-                                .focusable(true)
-                                .label(t.save)
-                                .font(type_::LABEL)
-                                .color(p.accent)
-                                .on_press(|s: &mut State| s.close_hybrid()),
-                        ),
-                    )
+                    .padding(6.0)
                     .child(field),
             );
         } else {

@@ -503,6 +503,13 @@ fn e2e_settings_toggles_font_and_preferences() {
         "the size stepper grows the font"
     );
 
+    let ui = app.state().ui_scale;
+    app.click("ui-size-up");
+    assert!(
+        app.state().ui_scale > ui,
+        "the interface size stepper grows the UI"
+    );
+
     let numbers = app.state().line_numbers;
     app.click("toggle-line-numbers");
     assert_eq!(app.state().line_numbers, !numbers);

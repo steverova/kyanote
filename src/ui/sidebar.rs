@@ -1,6 +1,6 @@
 //! The vault tree: folders, notes and the buttons above them.
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{El, ScrollSpec, Tx, col, el, icon, row, text};
 
 use super::{icon_button, icon_label_button, icon_toggle, open_folder};
@@ -76,7 +76,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                 )
                 .child(
                     text(entry.name.clone())
-                        .font(type_::LABEL)
+                        .font(type_::label())
                         .color(if open { p.text } else { p.muted })
                         .truncate()
                         .grow(1.0),
@@ -103,7 +103,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                 )
                 .child(
                     text(entry.name.trim_end_matches(".md"))
-                        .font(type_::LABEL)
+                        .font(type_::label())
                         .color(if selected { p.text } else { p.muted })
                         .truncate()
                         .grow(1.0),
@@ -142,7 +142,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                 .child(icon(&icons::FOLDER, 13.0).color(p.accent))
                 .child(
                     text(s.vault_name())
-                        .font(type_::LABEL)
+                        .font(type_::label())
                         .color(p.text)
                         .truncate()
                         .grow(1.0),
@@ -179,7 +179,12 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                 .hover(p.hover)
                 .on_press_tx(|s: &mut State, _| s.new_note())
                 .child(icon(&icons::FILE_PLUS, 14.0).color(p.accent))
-                .child(text(t.new_note).font(type_::LABEL).color(p.muted).grow(1.0)),
+                .child(
+                    text(t.new_note)
+                        .font(type_::label())
+                        .color(p.muted)
+                        .grow(1.0),
+                ),
         );
 
     let search = row()
@@ -197,11 +202,11 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         .child(icon(&icons::SEARCH, 13.0).color(p.faint))
         .child(
             text(t.search_placeholder)
-                .font(type_::LABEL)
+                .font(type_::label())
                 .color(p.faint)
                 .grow(1.0),
         )
-        .child(text("⌘O").font(type_::SECTION).color(p.faint));
+        .child(text("⌘O").font(type_::section()).color(p.faint));
 
     let search_all = row()
         .key("search-all")
@@ -219,11 +224,11 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         .child(icon(&icons::SEARCH, 13.0).color(p.accent))
         .child(
             text(t.search_all)
-                .font(type_::LABEL)
+                .font(type_::label())
                 .color(p.muted)
                 .grow(1.0),
         )
-        .child(text("⌘⇧F").font(type_::SECTION).color(p.faint));
+        .child(text("⌘⇧F").font(type_::section()).color(p.faint));
 
     let empty = if s.rows.is_empty() {
         Some(
@@ -234,7 +239,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                 .child(icon(&icons::INFO, 14.0).color(p.faint))
                 .child(
                     text(t.empty_vault)
-                        .font(type_::SECTION)
+                        .font(type_::section())
                         .color(p.faint)
                         .wrap(),
                 ),
@@ -377,7 +382,7 @@ fn tags_view(s: &State, p: &Palette, t: &crate::i18n::Strings) -> El {
     if tags.is_empty() {
         list = list.child(
             text(t.tags)
-                .font(type_::SECTION)
+                .font(type_::section())
                 .color(p.faint)
                 .padding(10.0),
         );
@@ -409,12 +414,16 @@ fn tags_view(s: &State, p: &Palette, t: &crate::i18n::Strings) -> El {
                 .child(icon(&icons::TAG, 13.0).color(p.faint))
                 .child(
                     text(format!("#{tag}"))
-                        .font(type_::LABEL)
+                        .font(type_::label())
                         .color(p.text)
                         .truncate()
                         .grow(1.0),
                 )
-                .child(text(count.to_string()).font(type_::SECTION).color(p.faint)),
+                .child(
+                    text(count.to_string())
+                        .font(type_::section())
+                        .color(p.faint),
+                ),
         );
     }
     col()
@@ -468,7 +477,7 @@ fn notes_view(s: &State, p: &Palette, t: &crate::i18n::Strings, bookmarks: bool)
                 .child(icon(&icons::INFO, 14.0).color(p.faint))
                 .child(
                     text(empty)
-                        .font(type_::SECTION)
+                        .font(type_::section())
                         .color(p.faint)
                         .wrap()
                         .grow(1.0),
@@ -513,13 +522,18 @@ fn notes_view(s: &State, p: &Palette, t: &crate::i18n::Strings, bookmarks: bool)
             .child(
                 col().gap(0.0).grow(1.0).min_w(0.0).child(
                     text(note.title.clone())
-                        .font(type_::LABEL)
+                        .font(type_::label())
                         .color(if selected { p.text } else { p.muted })
                         .truncate(),
                 ),
             );
         if let Some(parent) = parent {
-            row = row.child(text(parent).font(type_::SECTION).color(p.faint).truncate());
+            row = row.child(
+                text(parent)
+                    .font(type_::section())
+                    .color(p.faint)
+                    .truncate(),
+            );
         }
         list = list.child(row);
     }
@@ -560,7 +574,7 @@ fn vaults_section(s: &State, p: &Palette, t: &crate::i18n::Strings) -> El {
                 .child(icon(&icons::VAULTS, 13.0).color(p.accent))
                 .child(
                     text(s.vault_name())
-                        .font(type_::LABEL)
+                        .font(type_::label())
                         .color(p.text)
                         .truncate()
                         .grow(1.0),

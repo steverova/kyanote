@@ -1,6 +1,6 @@
 //! Vault trash: restore deleted notes and folders, or empty the trash.
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{El, col, el, icon, row, text};
 
 use crate::icons;
@@ -14,7 +14,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
     if s.trash_entries.is_empty() {
         list = list.child(
             text(t.trash_empty)
-                .font(type_::BODY)
+                .font(type_::body())
                 .color(p.faint)
                 .padding(18.0),
         );
@@ -39,7 +39,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                 .child(icon(kind, 14.0).color(p.muted))
                 .child(
                     text(entry.original.clone())
-                        .font(type_::SECTION)
+                        .font(type_::section())
                         .color(p.text)
                         .truncate()
                         .grow(1.0),
@@ -57,7 +57,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                         .fill(p.accent_soft)
                         .on_press(move |s: &mut State| s.restore_trash(&id))
                         .micro_press()
-                        .child(text(t.restore).font(type_::SECTION).color(p.accent)),
+                        .child(text(t.restore).font(type_::section()).color(p.accent)),
                 ),
         );
     }
@@ -79,7 +79,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                 .center_y()
                 .gap(8.0)
                 .child(icon(&icons::TRASH, 16.0).color(p.accent))
-                .child(text(t.trash).font(type_::TITLE).color(p.text).grow(1.0))
+                .child(text(t.trash).font(type_::title()).color(p.text).grow(1.0))
                 .child(
                     row()
                         .key("trash-empty")
@@ -94,7 +94,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                         .border(1.0, p.border)
                         .hover(p.hover)
                         .on_press(|s: &mut State| s.empty_trash())
-                        .child(text(t.empty_trash).font(type_::SECTION).color(p.muted)),
+                        .child(text(t.empty_trash).font(type_::section()).color(p.muted)),
                 )
                 .child(
                     row()

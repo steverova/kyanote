@@ -1,6 +1,6 @@
 //! In-note find/replace bar for Source mode.
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{El, TextStyle, Tx, col, el, row, text, text_input};
 
 use crate::icons;
@@ -36,7 +36,7 @@ fn toggle_button(
     };
     button.child(
         text(label)
-            .font(type_::SECTION)
+            .font(type_::section())
             .color(if on { p.accent } else { p.muted }),
     )
 }
@@ -46,7 +46,7 @@ pub fn view(s: &State, p: &Palette) -> El {
         return el();
     };
     let t = s.t();
-    let style = TextStyle::new(13.5, 400.0).lh(21.0);
+    let style = type_::scaled(TextStyle::new(13.5, 400.0).lh(21.0));
     let count = if find.matches.is_empty() {
         "0 / 0".to_string()
     } else {
@@ -97,7 +97,7 @@ pub fn view(s: &State, p: &Palette) -> El {
             p,
             |s: &mut State, _| s.find_step(1),
         ))
-        .child(text(count).font(type_::SECTION).color(p.faint))
+        .child(text(count).font(type_::section()).color(p.faint))
         .child(toggle_button(
             "find-case",
             "Aa",
@@ -146,7 +146,7 @@ pub fn view(s: &State, p: &Palette) -> El {
                 })
                 .child(
                     text(t.replace)
-                        .font(type_::SECTION)
+                        .font(type_::section())
                         .color(if find.show_replace { p.accent } else { p.muted }),
                 ),
         );
@@ -186,7 +186,7 @@ pub fn view(s: &State, p: &Palette) -> El {
                     .border(1.0, p.border)
                     .hover(p.hover)
                     .on_press_tx(|s: &mut State, tx: &mut Tx| s.replace_find(tx))
-                    .child(text(t.replace).font(type_::SECTION).color(p.muted)),
+                    .child(text(t.replace).font(type_::section()).color(p.muted)),
             )
             .child(
                 row()
@@ -200,7 +200,7 @@ pub fn view(s: &State, p: &Palette) -> El {
                     .radius(5.0)
                     .fill(p.accent)
                     .on_press_tx(|s: &mut State, tx: &mut Tx| s.replace_all_find(tx))
-                    .child(text(t.replace_all).font(type_::SECTION).color(p.editor)),
+                    .child(text(t.replace_all).font(type_::section()).color(p.editor)),
             );
     }
 

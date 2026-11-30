@@ -1,6 +1,6 @@
 //! Settings: language, theme, accent, editor font and text size.
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{Color, El, Icon, ScrollSpec, Tx, col, el, icon, row, text};
 
 use crate::i18n::{LangSetting, Strings};
@@ -164,6 +164,7 @@ pub fn overlay(s: &State, p: &Palette, dark: bool) -> El {
                     t.text_size,
                     size_stepper(s, p),
                 ))
+                .child(setting_row(p, &icons::WINDOW, t.ui_size, ui_stepper(s, p)))
                 .child(setting_row(
                     p,
                     &icons::NUMBERED_LIST,
@@ -222,7 +223,7 @@ pub fn overlay(s: &State, p: &Palette, dark: bool) -> El {
                 ))
                 .child(
                     text(t.scroll_size_hint)
-                        .font(type_::BODY)
+                        .font(type_::body())
                         .color(p.faint)
                         .wrap()
                         .pl(24.0),
@@ -237,11 +238,11 @@ pub fn overlay(s: &State, p: &Palette, dark: bool) -> El {
                         .child(icon(&icons::INFO, 12.0).color(p.faint))
                         .child(
                             text(format!("Kyanote {}", env!("CARGO_PKG_VERSION")))
-                                .font(type_::SECTION)
+                                .font(type_::section())
                                 .color(p.faint),
                         )
-                        .child(text("·").font(type_::SECTION).color(p.faint))
-                        .child(text("Rust + Rune").font(type_::SECTION).color(p.faint))
+                        .child(text("·").font(type_::section()).color(p.faint))
+                        .child(text("Rust + Rune").font(type_::section()).color(p.faint))
                         .child(el().grow(1.0))
                         .child(
                             row()
@@ -260,7 +261,7 @@ pub fn overlay(s: &State, p: &Palette, dark: bool) -> El {
                                 })
                                 .micro_press()
                                 .child(icon(&icons::EXTERNAL, 11.0).color(p.faint))
-                                .child(text("GitHub").font(type_::SECTION).color(p.faint)),
+                                .child(text("GitHub").font(type_::section()).color(p.faint)),
                         ),
                 ),
         )
@@ -290,7 +291,7 @@ fn header(s: &State, p: &Palette, t: &Strings) -> El {
         .center_y()
         .child(
             text(t.settings_title)
-                .font(type_::TITLE)
+                .font(type_::title())
                 .color(p.text)
                 .grow(1.0),
         )
@@ -316,7 +317,7 @@ fn section_title(p: &Palette, glyph: &'static Icon, label: &str) -> El {
         .gap(6.0)
         .center_y()
         .child(icon(glyph, 12.0).color(p.accent))
-        .child(text(label).font(type_::SECTION).color(p.accent))
+        .child(text(label).font(type_::section()).color(p.accent))
 }
 
 fn setting_row(p: &Palette, glyph: &'static Icon, label: &str, control: El) -> El {
@@ -327,7 +328,7 @@ fn setting_row(p: &Palette, glyph: &'static Icon, label: &str, control: El) -> E
         .gap(10.0)
         .center_y()
         .child(icon(glyph, 14.0).color(p.faint))
-        .child(text(label).font(type_::LABEL).color(p.text).w(122.0))
+        .child(text(label).font(type_::label()).color(p.text).w(122.0))
         .child(control.grow(1.0))
 }
 
@@ -354,11 +355,11 @@ fn segmented(s: &State, p: &Palette, group: &'static str, items: &[(&str, bool, 
             .center()
             .radius(6.0)
             .on_press_tx(move |s: &mut State, tx: &mut Tx| set_choice(s, group, value, tx))
-            .child(
-                text(label)
-                    .font(type_::LABEL)
-                    .color(if selected { p.accent } else { p.muted }),
-            );
+            .child(text(label).font(type_::label()).color(if selected {
+                p.accent
+            } else {
+                p.muted
+            }));
         if selected {
             item = item.fill(p.accent_soft);
         } else {
@@ -412,7 +413,7 @@ fn font_control(s: &State, p: &Palette) -> El {
         .micro_press()
         .child(
             text(label)
-                .font(type_::LABEL)
+                .font(type_::label())
                 .color(p.text)
                 .truncate()
                 .grow(1.0),
@@ -451,7 +452,7 @@ fn accents(s: &State, p: &Palette, dark: bool) -> El {
     bar.child(
         text(accent_name(s.accent, s.lang))
             .key("accent-name")
-            .font(type_::SECTION)
+            .font(type_::section())
             .color(p.faint),
     )
 }
@@ -467,13 +468,34 @@ fn size_stepper(s: &State, p: &Palette) -> El {
         .child(
             text(format!("{:.0}", s.editor_size))
                 .key("size-value")
-                .font(type_::LABEL)
+                .font(type_::label())
                 .color(p.text)
                 .w(28.0)
                 .center(),
         )
         .child(step_button("size-up", "+", p, |s: &mut State| {
             s.bump_editor_size(1.0)
+        }))
+}
+
+fn ui_stepper(s: &State, p: &Palette) -> El {
+    row()
+        .key("ui-size")
+        .gap(8.0)
+        .center_y()
+        .child(step_button("ui-size-down", "−", p, |s: &mut State| {
+            s.bump_ui_scale(-crate::ui::type_::STEP)
+        }))
+        .child(
+            text(format!("{:.0}%", s.ui_scale * 100.0))
+                .key("ui-size-value")
+                .font(type_::label())
+                .color(p.text)
+                .w(44.0)
+                .center(),
+        )
+        .child(step_button("ui-size-up", "+", p, |s: &mut State| {
+            s.bump_ui_scale(crate::ui::type_::STEP)
         }))
 }
 
@@ -496,7 +518,7 @@ fn step_button(
         .hover(p.hover)
         .on_press(f)
         .micro_press()
-        .child(text(label).font(type_::LABEL).color(p.text))
+        .child(text(label).font(type_::label()).color(p.text))
 }
 
 fn toggle_switch(
@@ -531,11 +553,11 @@ fn toggle_switch(
     );
     let mut bar = row().w_full().justify_end().center_y().gap(10.0);
     if let Some(hint) = hint {
-        bar = bar.child(text(hint).font(type_::SECTION).color(p.faint).pr(2.0));
+        bar = bar.child(text(hint).font(type_::section()).color(p.faint).pr(2.0));
     }
     bar.child(
         text(if on { t.toggle_on } else { t.toggle_off })
-            .font(type_::LABEL)
+            .font(type_::label())
             .color(if on { p.accent } else { p.faint }),
     )
     .child(track)
@@ -556,5 +578,5 @@ fn primary(label: &'static str, p: &Palette, f: impl Fn(&mut State) + 'static) -
         .on_press(f)
         .micro_press()
         .child(icon(&icons::CHECK, 14.0).color(p.editor))
-        .child(text(label).font(type_::LABEL).color(p.editor))
+        .child(text(label).font(type_::label()).color(p.editor))
 }

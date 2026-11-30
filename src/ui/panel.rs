@@ -1,6 +1,6 @@
 //! The right panel: backlinks, outgoing links and note properties.
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{El, Icon, ScrollSpec, Tx, col, el, icon, row, text};
 
 use crate::icons;
@@ -22,7 +22,7 @@ pub fn view(s: &State, p: &Palette) -> El {
         content = content.child(
             text(t.panel_empty)
                 .key("panel-empty")
-                .font(type_::SECTION)
+                .font(type_::section())
                 .color(p.faint),
         );
     } else {
@@ -48,7 +48,7 @@ pub fn view(s: &State, p: &Palette) -> El {
                         .child(icon(&icons::TAG, 12.0).color(p.accent))
                         .child(
                             text(format!("#{tag}"))
-                                .font(type_::LABEL)
+                                .font(type_::label())
                                 .color(p.text)
                                 .truncate(),
                         ),
@@ -103,7 +103,11 @@ pub fn view(s: &State, p: &Palette) -> El {
                     .hover(p.hover)
                     .on_press(|s: &mut State| s.open_frontmatter_editor())
                     .child(icon(&icons::PENCIL, 12.0).color(p.accent))
-                    .child(text(t.edit_properties).font(type_::SECTION).color(p.muted)),
+                    .child(
+                        text(t.edit_properties)
+                            .font(type_::section())
+                            .color(p.muted),
+                    ),
             );
         }
     }
@@ -123,9 +127,9 @@ pub fn view(s: &State, p: &Palette) -> El {
                 .center_y()
                 .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
                 .child(icon(&icons::PANEL, 14.0).color(p.accent))
-                .child(text(t.panel).font(type_::TITLE).color(p.text))
+                .child(text(t.panel).font(type_::title()).color(p.text))
                 .child(el().grow(1.0))
-                .child(text("⌘B").font(type_::SECTION).color(p.faint)),
+                .child(text("⌘B").font(type_::section()).color(p.faint)),
         )
         .child(
             content
@@ -145,12 +149,14 @@ fn section(p: &Palette, glyph: &'static Icon, title: &str, count: usize) -> El {
         .gap(6.0)
         .center_y()
         .child(icon(glyph, 12.0).color(p.accent))
-        .child(text(title).font(type_::SECTION).color(p.faint))
+        .child(text(title).font(type_::section()).color(p.faint))
         .child(el().grow(1.0))
         .child(if count > 0 {
-            text(count.to_string()).font(type_::SECTION).color(p.faint)
+            text(count.to_string())
+                .font(type_::section())
+                .color(p.faint)
         } else {
-            text("").font(type_::SECTION)
+            text("").font(type_::section())
         })
 }
 
@@ -176,12 +182,17 @@ fn link_row(prefix: &str, note: &crate::vault::NoteMeta, p: &Palette) -> El {
     let mut labels = col().gap(1.0).grow(1.0).min_w(0.0);
     labels = labels.child(
         text(note.title.clone())
-            .font(type_::LABEL)
+            .font(type_::label())
             .color(p.text)
             .truncate(),
     );
     if let Some(parent) = parent {
-        labels = labels.child(text(parent).font(type_::SECTION).color(p.faint).truncate());
+        labels = labels.child(
+            text(parent)
+                .font(type_::section())
+                .color(p.faint)
+                .truncate(),
+        );
     }
     item = item.child(labels);
     item
@@ -190,7 +201,7 @@ fn link_row(prefix: &str, note: &crate::vault::NoteMeta, p: &Palette) -> El {
 fn empty(p: &Palette, message: &str) -> El {
     text(message)
         .key(format!("empty-{message}"))
-        .font(type_::SECTION)
+        .font(type_::section())
         .color(p.faint.alpha(0.8))
         .wrap()
 }
@@ -203,7 +214,7 @@ fn prop(p: &Palette, glyph: &'static Icon, key: &str, value: &str) -> El {
         .padding(4.0)
         .center_y()
         .child(icon(glyph, 12.0).color(p.faint))
-        .child(text(key).font(type_::SECTION).color(p.faint))
+        .child(text(key).font(type_::section()).color(p.faint))
         .child(el().grow(1.0))
-        .child(text(value).font(type_::SECTION).color(p.muted).truncate())
+        .child(text(value).font(type_::section()).color(p.muted).truncate())
 }

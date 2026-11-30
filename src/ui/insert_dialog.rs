@@ -1,6 +1,6 @@
 //! Insert-link and insert-image modals, shared by Source and Hybrid editing.
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{El, FileDialogOptions, TextStyle, Tx, col, el, row, text, text_input};
 
 use crate::icons;
@@ -13,26 +13,32 @@ pub fn link(s: &State, p: &Palette) -> El {
         return el();
     };
     let t = s.t();
-    let label = text_input(&dialog.label, TextStyle::new(15.0, 400.0).lh(21.0))
-        .key("link-label")
-        .single_line()
-        .label(t.link_text)
-        .w_full()
-        .placeholder(t.link_text_placeholder, p.faint)
-        .color(p.text)
-        .caret(p.accent, p.accent.alpha(0.24))
-        .on_edit(|s: &mut State| &mut s.link_dialog.as_mut().expect("link dialog open").label);
-    let url = text_input(&dialog.url, TextStyle::new(15.0, 400.0).lh(21.0))
-        .key("link-url")
-        .autofocus()
-        .single_line()
-        .label(t.link_url)
-        .w_full()
-        .placeholder(t.link_url_placeholder, p.faint)
-        .color(p.text)
-        .caret(p.accent, p.accent.alpha(0.24))
-        .on_edit(|s: &mut State| &mut s.link_dialog.as_mut().expect("link dialog open").url)
-        .on_submit(|s: &mut State, tx: &mut Tx| s.submit_link(tx));
+    let label = text_input(
+        &dialog.label,
+        type_::scaled(TextStyle::new(15.0, 400.0).lh(21.0)),
+    )
+    .key("link-label")
+    .single_line()
+    .label(t.link_text)
+    .w_full()
+    .placeholder(t.link_text_placeholder, p.faint)
+    .color(p.text)
+    .caret(p.accent, p.accent.alpha(0.24))
+    .on_edit(|s: &mut State| &mut s.link_dialog.as_mut().expect("link dialog open").label);
+    let url = text_input(
+        &dialog.url,
+        type_::scaled(TextStyle::new(15.0, 400.0).lh(21.0)),
+    )
+    .key("link-url")
+    .autofocus()
+    .single_line()
+    .label(t.link_url)
+    .w_full()
+    .placeholder(t.link_url_placeholder, p.faint)
+    .color(p.text)
+    .caret(p.accent, p.accent.alpha(0.24))
+    .on_edit(|s: &mut State| &mut s.link_dialog.as_mut().expect("link dialog open").url)
+    .on_submit(|s: &mut State, tx: &mut Tx| s.submit_link(tx));
 
     let panel = col()
         .key("link-dialog")
@@ -52,7 +58,7 @@ pub fn link(s: &State, p: &Palette) -> El {
                 .child(icon(&icons::LINK, 16.0, p.accent))
                 .child(
                     text(t.insert_link_title)
-                        .font(type_::TITLE)
+                        .font(type_::title())
                         .color(p.text)
                         .grow(1.0),
                 ),
@@ -76,17 +82,20 @@ pub fn code(s: &State, p: &Palette) -> El {
         return el();
     };
     let t = s.t();
-    let language = text_input(&dialog.language, TextStyle::new(15.0, 400.0).lh(21.0))
-        .key("code-language")
-        .autofocus()
-        .single_line()
-        .w_full()
-        .label(t.code_language)
-        .placeholder(t.code_language_placeholder, p.faint)
-        .color(p.text)
-        .caret(p.accent, p.accent.alpha(0.24))
-        .on_edit(|s: &mut State| &mut s.code_dialog.as_mut().expect("code dialog open").language)
-        .on_submit(|s: &mut State, tx: &mut Tx| s.submit_code(tx));
+    let language = text_input(
+        &dialog.language,
+        type_::scaled(TextStyle::new(15.0, 400.0).lh(21.0)),
+    )
+    .key("code-language")
+    .autofocus()
+    .single_line()
+    .w_full()
+    .label(t.code_language)
+    .placeholder(t.code_language_placeholder, p.faint)
+    .color(p.text)
+    .caret(p.accent, p.accent.alpha(0.24))
+    .on_edit(|s: &mut State| &mut s.code_dialog.as_mut().expect("code dialog open").language)
+    .on_submit(|s: &mut State, tx: &mut Tx| s.submit_code(tx));
 
     let panel = col()
         .key("code-dialog")
@@ -106,7 +115,7 @@ pub fn code(s: &State, p: &Palette) -> El {
                 .child(icon(&icons::CODE_BLOCK, 16.0, p.accent))
                 .child(
                     text(t.insert_code_block)
-                        .font(type_::TITLE)
+                        .font(type_::title())
                         .color(p.text)
                         .grow(1.0),
                 ),
@@ -202,11 +211,11 @@ pub fn image(s: &State, p: &Palette) -> El {
                                     Err(err) => s.error = Some(err.to_string()),
                                 });
                             })
-                            .child(text(t.choose_file).font(type_::SECTION).color(p.muted)),
+                            .child(text(t.choose_file).font(type_::section()).color(p.muted)),
                     )
                     .child(
                         text(file_selected)
-                            .font(type_::SECTION)
+                            .font(type_::section())
                             .color(p.faint)
                             .truncate()
                             .grow(1.0),
@@ -217,19 +226,22 @@ pub fn image(s: &State, p: &Palette) -> El {
             .w_full()
             .gap(8.0)
             .child(
-                text_input(&dialog.url, TextStyle::new(15.0, 400.0).lh(21.0))
-                    .key("image-url")
-                    .autofocus()
-                    .single_line()
-                    .label(t.link_url)
-                    .w_full()
-                    .placeholder(t.link_url_placeholder, p.faint)
-                    .color(p.text)
-                    .caret(p.accent, p.accent.alpha(0.24))
-                    .on_edit(|s: &mut State| {
-                        &mut s.image_dialog.as_mut().expect("image dialog open").url
-                    })
-                    .on_submit(|s: &mut State, tx: &mut Tx| s.submit_image(tx)),
+                text_input(
+                    &dialog.url,
+                    type_::scaled(TextStyle::new(15.0, 400.0).lh(21.0)),
+                )
+                .key("image-url")
+                .autofocus()
+                .single_line()
+                .label(t.link_url)
+                .w_full()
+                .placeholder(t.link_url_placeholder, p.faint)
+                .color(p.text)
+                .caret(p.accent, p.accent.alpha(0.24))
+                .on_edit(|s: &mut State| {
+                    &mut s.image_dialog.as_mut().expect("image dialog open").url
+                })
+                .on_submit(|s: &mut State, tx: &mut Tx| s.submit_image(tx)),
             )
             .child(alt_field(dialog, p, t)),
     };
@@ -252,7 +264,7 @@ pub fn image(s: &State, p: &Palette) -> El {
                 .child(icon(&icons::IMAGE, 16.0, p.accent))
                 .child(
                     text(t.insert_image_title)
-                        .font(type_::TITLE)
+                        .font(type_::title())
                         .color(p.text)
                         .grow(1.0),
                 ),
@@ -272,16 +284,19 @@ pub fn image(s: &State, p: &Palette) -> El {
 }
 
 fn alt_field(dialog: &crate::state::ImageDialog, p: &Palette, t: &crate::i18n::Strings) -> El {
-    let input = text_input(&dialog.alt, TextStyle::new(15.0, 400.0).lh(21.0))
-        .key("image-alt")
-        .single_line()
-        .label(t.image_alt)
-        .w_full()
-        .placeholder(t.image_alt_placeholder, p.faint)
-        .color(p.text)
-        .caret(p.accent, p.accent.alpha(0.24))
-        .on_edit(|s: &mut State| &mut s.image_dialog.as_mut().expect("image dialog open").alt)
-        .on_submit(|s: &mut State, tx: &mut Tx| s.submit_image(tx));
+    let input = text_input(
+        &dialog.alt,
+        type_::scaled(TextStyle::new(15.0, 400.0).lh(21.0)),
+    )
+    .key("image-alt")
+    .single_line()
+    .label(t.image_alt)
+    .w_full()
+    .placeholder(t.image_alt_placeholder, p.faint)
+    .color(p.text)
+    .caret(p.accent, p.accent.alpha(0.24))
+    .on_edit(|s: &mut State| &mut s.image_dialog.as_mut().expect("image dialog open").alt)
+    .on_submit(|s: &mut State, tx: &mut Tx| s.submit_image(tx));
     field(t.image_alt, input, p)
 }
 
@@ -289,7 +304,7 @@ fn field(label: &str, input: El, p: &Palette) -> El {
     col()
         .w_full()
         .gap(4.0)
-        .child(text(label).font(type_::SECTION).color(p.faint))
+        .child(text(label).font(type_::section()).color(p.faint))
         .child(input)
 }
 
@@ -317,7 +332,7 @@ fn tab_button(
     };
     button.child(
         text(label)
-            .font(type_::SECTION)
+            .font(type_::section())
             .color(if on { p.accent } else { p.muted }),
     )
 }
@@ -348,7 +363,7 @@ fn dialog_buttons(
                 .border(1.0, p.border)
                 .hover(p.hover)
                 .on_press(cancel)
-                .child(text(t.cancel).font(type_::LABEL).color(p.text)),
+                .child(text(t.cancel).font(type_::label()).color(p.text)),
         )
         .child(
             row()
@@ -363,7 +378,7 @@ fn dialog_buttons(
                 .fill(p.accent)
                 .hover(p.accent.alpha(0.86))
                 .on_press_tx(submit)
-                .child(text(t.insert).font(type_::LABEL).color(p.editor)),
+                .child(text(t.insert).font(type_::label()).color(p.editor)),
         )
 }
 

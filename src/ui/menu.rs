@@ -1,6 +1,6 @@
 //! The in-window context menu opened by right-clicking tabs, notes, folders or the vault.
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{El, Icon, Tx, col, el, icon, row, text};
 
 use super::open_folder;
@@ -494,7 +494,7 @@ fn color_label(p: &Palette, t: &crate::i18n::Strings) -> El {
         .pt(4.0)
         .center_y()
         .child(icon(&icons::PALETTE, 12.0).color(p.faint))
-        .child(text(t.icon_color).font(type_::SECTION).color(p.faint))
+        .child(text(t.icon_color).font(type_::section()).color(p.faint))
 }
 
 fn color_row(s: &State, p: &Palette, dark: bool, path: &str) -> El {
@@ -548,7 +548,7 @@ fn swatch(path: &str, index: Option<usize>, selected: bool, p: &Palette, fill: r
 fn heading(p: &Palette, label: &str) -> El {
     text(label)
         .key("ctx-heading")
-        .font(type_::SECTION)
+        .font(type_::section())
         .color(p.faint)
         .truncate()
         .w_full()
@@ -592,7 +592,7 @@ fn item(
         .child(icon(glyph, 14.0).color(if danger { p.danger } else { p.muted }))
         .child(
             text(label)
-                .font(type_::LABEL)
+                .font(type_::label())
                 .color(if danger { p.danger } else { p.text })
                 .grow(1.0),
         )

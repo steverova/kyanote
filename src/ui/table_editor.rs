@@ -2,7 +2,7 @@
 //!
 //! The same grid is used as a modal in Source mode and inline inside a Hybrid block.
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{El, Key, TextStyle, Tx, col, el, icon, row, text, text_input};
 
 use crate::icons;
@@ -39,7 +39,7 @@ fn panel(s: &State, p: &Palette) -> El {
     };
     let t = s.t();
     let columns = editor.header.len().max(1);
-    let style = TextStyle::new(13.0, 400.0).lh(20.0);
+    let style = type_::scaled(TextStyle::new(13.0, 400.0).lh(20.0));
 
     let mut head = row().gap(3.0);
     for column in 0..columns {
@@ -114,7 +114,7 @@ fn panel(s: &State, p: &Palette) -> El {
                 .child(icon(&icons::TABLE, 16.0).color(p.accent))
                 .child(
                     text(t.edit_table)
-                        .font(type_::TITLE)
+                        .font(type_::title())
                         .color(p.text)
                         .grow(1.0),
                 )
@@ -171,7 +171,7 @@ fn panel(s: &State, p: &Palette) -> El {
                                     .push((0..width).map(|_| rune::TextEdit::new("")).collect());
                             }
                         })
-                        .child(text(t.add_row).font(type_::SECTION).color(p.muted)),
+                        .child(text(t.add_row).font(type_::section()).color(p.muted)),
                 )
                 .child(
                     row()
@@ -194,7 +194,7 @@ fn panel(s: &State, p: &Palette) -> El {
                                 }
                             }
                         })
-                        .child(text(t.add_column).font(type_::SECTION).color(p.muted)),
+                        .child(text(t.add_column).font(type_::section()).color(p.muted)),
                 )
                 .child(el().grow(1.0))
                 .child(
@@ -210,7 +210,7 @@ fn panel(s: &State, p: &Palette) -> El {
                         .fill(p.bg)
                         .border(1.0, p.border)
                         .on_press(|s: &mut State| s.table_editor = None)
-                        .child(text(t.cancel).font(type_::LABEL).color(p.text)),
+                        .child(text(t.cancel).font(type_::label()).color(p.text)),
                 )
                 .child(
                     row()
@@ -224,7 +224,7 @@ fn panel(s: &State, p: &Palette) -> El {
                         .radius(6.0)
                         .fill(p.accent)
                         .on_press_tx(|s: &mut State, tx: &mut Tx| s.save_table(tx))
-                        .child(text(t.save).font(type_::LABEL).color(p.editor)),
+                        .child(text(t.save).font(type_::label()).color(p.editor)),
                 ),
         )
 }

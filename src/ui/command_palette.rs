@@ -1,6 +1,6 @@
 //! Command palette (`⌘P`).
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{Color, El, TextStyle, Tx, col, el, icon, row, text, text_input};
 
 use crate::icons;
@@ -15,31 +15,34 @@ pub fn overlay(s: &State, p: &Palette) -> El {
     let t = s.t();
     let items = s.palette_items();
 
-    let field = text_input(&palette.query, TextStyle::new(16.0, 400.0).lh(22.0))
-        .key("palette-input")
-        .autofocus()
-        .single_line()
-        .w_full()
-        .label(t.commands)
-        .color(p.text)
-        .placeholder(t.command_placeholder, p.faint)
-        .caret(p.accent, p.accent.alpha(0.24))
-        .on_edit(|s: &mut State| &mut s.palette.as_mut().expect("palette open").query)
-        .on_input_key(|s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx| s.palette_key(ev, tx))
-        .on_submit(|s: &mut State, tx: &mut Tx| {
-            let id = s.palette_items().first().map(|command| command.id);
-            if let Some(id) = id {
-                s.palette = None;
-                s.run_command(id, tx);
-            }
-        });
+    let field = text_input(
+        &palette.query,
+        type_::scaled(TextStyle::new(16.0, 400.0).lh(22.0)),
+    )
+    .key("palette-input")
+    .autofocus()
+    .single_line()
+    .w_full()
+    .label(t.commands)
+    .color(p.text)
+    .placeholder(t.command_placeholder, p.faint)
+    .caret(p.accent, p.accent.alpha(0.24))
+    .on_edit(|s: &mut State| &mut s.palette.as_mut().expect("palette open").query)
+    .on_input_key(|s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx| s.palette_key(ev, tx))
+    .on_submit(|s: &mut State, tx: &mut Tx| {
+        let id = s.palette_items().first().map(|command| command.id);
+        if let Some(id) = id {
+            s.palette = None;
+            s.run_command(id, tx);
+        }
+    });
 
     let mut list = col().key("palette-results").w_full().gap(1.0).padding(4.0);
     if items.is_empty() {
         list = list.child(
             text(t.search_no_results)
                 .key("palette-empty")
-                .font(type_::SECTION)
+                .font(type_::section())
                 .color(p.faint)
                 .padding(8.0),
         );
@@ -72,12 +75,12 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                 .child(icon(command.icon, 14.0).color(if selected { p.accent } else { p.muted }))
                 .child(
                     text(command.label.clone())
-                        .font(type_::LABEL)
+                        .font(type_::label())
                         .color(p.text)
                         .truncate()
                         .grow(1.0),
                 )
-                .child(text(command.shortcut).font(type_::SECTION).color(p.faint)),
+                .child(text(command.shortcut).font(type_::section()).color(p.faint)),
         );
     }
 
@@ -100,7 +103,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                 .center_y()
                 .gap(8.0)
                 .child(icon(&icons::COMMAND, 14.0).color(p.accent))
-                .child(text(t.commands).font(type_::SECTION).color(p.faint)),
+                .child(text(t.commands).font(type_::section()).color(p.faint)),
         )
         .child(el().px(6.0).child(field))
         .child(el().w_full().h(1.0).fill(p.border))

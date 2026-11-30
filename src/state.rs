@@ -494,6 +494,7 @@ pub struct State {
     pub font_picker: bool,
     pub font_query: TextEdit,
     pub editor_size: f32,
+    pub ui_scale: f32,
     pub line_numbers: bool,
     pub live_source: bool,
     pub auto_backups: bool,
@@ -591,6 +592,9 @@ pub fn init() -> State {
         .unwrap_or(15.0)
         .clamp(10.0, 28.0)
         .round();
+    let ui_scale = prefs.get::<f32>("ui_scale").unwrap_or(1.0);
+    crate::ui::type_::set_scale(ui_scale);
+    let ui_scale = crate::ui::type_::scale();
     let recent = prefs.get::<Vec<String>>("recent").unwrap_or_default();
     let recent_notes = prefs.get::<Vec<String>>("recent_notes").unwrap_or_default();
     let board_enabled = prefs.get::<bool>("board_enabled").unwrap_or(false);
@@ -762,6 +766,7 @@ pub fn init() -> State {
         font_picker: false,
         font_query: TextEdit::new(""),
         editor_size,
+        ui_scale,
         line_numbers,
         live_source,
         auto_backups,
@@ -1304,6 +1309,13 @@ impl State {
     pub fn bump_editor_size(&mut self, delta: f32) {
         self.editor_size = (self.editor_size + delta).clamp(10.0, 28.0);
         let _ = self.prefs.set("editor_size", &self.editor_size);
+    }
+
+    pub fn bump_ui_scale(&mut self, delta: f32) {
+        self.ui_scale = (self.ui_scale + delta).clamp(crate::ui::type_::MIN, crate::ui::type_::MAX);
+        crate::ui::type_::set_scale(self.ui_scale);
+        self.ui_scale = crate::ui::type_::scale();
+        let _ = self.prefs.set("ui_scale", &self.ui_scale);
     }
 
     pub fn mark_code_copied(&mut self, index: usize) {

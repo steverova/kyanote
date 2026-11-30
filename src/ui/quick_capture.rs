@@ -1,6 +1,6 @@
 //! Global quick capture: one line that becomes a note under Capturas/.
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{El, Key, TextStyle, Tx, col, el, icon, row, text, text_input};
 
 use crate::icons;
@@ -13,7 +13,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
         return el();
     };
     let t = s.t();
-    let field = text_input(edit, TextStyle::new(16.0, 400.0).lh(22.0))
+    let field = text_input(edit, type_::scaled(TextStyle::new(16.0, 400.0).lh(22.0)))
         .key("capture-input")
         .autofocus()
         .single_line()
@@ -52,7 +52,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                 .child(icon(&icons::PLUS, 16.0).color(p.accent))
                 .child(
                     text(t.quick_capture)
-                        .font(type_::TITLE)
+                        .font(type_::title())
                         .color(p.text)
                         .grow(1.0),
                 )
@@ -74,7 +74,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
         .child(field)
         .child(
             text(t.quick_capture_hint)
-                .font(type_::SECTION)
+                .font(type_::section())
                 .color(p.faint),
         );
 

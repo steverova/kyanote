@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use rune::tok::type_;
+use crate::ui::type_;
 use rune::{Color, El, col, el, icon, row, text};
 
 use crate::icons;
@@ -19,7 +19,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
         list = list.child(
             text(t.vaults_empty)
                 .key("vault-menu-empty")
-                .font(type_::SECTION)
+                .font(type_::section())
                 .color(p.faint)
                 .padding(8.0)
                 .wrap(),
@@ -58,7 +58,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                 .micro_press()
                 .child(
                     text(name)
-                        .font(type_::LABEL)
+                        .font(type_::label())
                         .color(if is_current { p.text } else { p.muted })
                         .truncate()
                         .grow(1.0),
@@ -104,7 +104,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                 .child(icon(&icons::VAULTS, 14.0).color(p.accent))
                 .child(
                     text(t.manage_vaults)
-                        .font(type_::LABEL)
+                        .font(type_::label())
                         .color(p.text)
                         .grow(1.0),
                 ),
