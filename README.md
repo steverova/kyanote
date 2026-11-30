@@ -356,6 +356,8 @@ and inserts blank rows under soft wraps, keeping numbers aligned to source lines
 - No account, sync service, or proprietary format. A vault can be copied, backed up, or edited by
   any Markdown tool.
 - Settings are stored with `rune::prefs::Prefs` under the app id `dev.kyanote.app`.
+- The vault's `.kyanote/` folder holds only rebuildable or recovery data: the index cache, trash,
+  and version snapshots. Deleting it never deletes notes.
 - Deleting the app does not delete your vault.
 
 ## Status
