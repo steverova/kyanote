@@ -4702,18 +4702,62 @@ pub fn cli_target() -> Option<(PathBuf, String)> {
     let mut args = std::env::args().skip(1);
     let mut vault = None;
     let mut note = None;
+    let mut file = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--vault" => vault = args.next().map(PathBuf::from),
             "--note" => note = args.next(),
+            _ if arg.starts_with("kyanote://") => {
+                if let Some((uri_vault, uri_note)) = parse_kyanote_uri(&arg) {
+                    vault = Some(uri_vault);
+                    note = Some(uri_note);
+                }
+            }
+            _ if arg.to_lowercase().ends_with(".md") => file = Some(PathBuf::from(arg)),
             _ => {}
         }
     }
-    let note = note?;
-    if note.trim().is_empty() {
+    if let Some(note) = note {
+        if note.trim().is_empty() {
+            return None;
+        }
+        if let Some(vault) = vault {
+            return Some((vault, note));
+        }
+    }
+    let file = file?;
+    if !file.is_file() {
         return None;
     }
-    Some((vault?, note))
+    let prefs = Prefs::open("dev.kyanote.app");
+    if let Some(vault) = prefs
+        .get::<String>("last_vault")
+        .map(PathBuf::from)
+        .filter(|vault| file.starts_with(vault))
+        && let Ok(relative) = file.strip_prefix(&vault)
+    {
+        return Some((vault, relative.to_string_lossy().replace('\\', "/")));
+    }
+    let parent = file.parent()?.to_path_buf();
+    let name = file.file_name()?.to_string_lossy().into_owned();
+    Some((parent, name))
+}
+
+fn parse_kyanote_uri(uri: &str) -> Option<(PathBuf, String)> {
+    let rest = uri.strip_prefix("kyanote://")?;
+    let (_, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let mut vault = None;
+    let mut note = None;
+    for pair in query.split('&') {
+        let (key, value) = pair.split_once('=')?;
+        let value = percent_decode(value);
+        match key {
+            "vault" => vault = Some(PathBuf::from(value)),
+            "note" => note = Some(value),
+            _ => {}
+        }
+    }
+    Some((vault?, note?))
 }
 
 fn note_score(query: &str, note: &NoteMeta) -> Option<i32> {
@@ -5746,6 +5790,15 @@ mod tests {
         let marks = inline_marks("a **bold** and `code`\n", 0, "#000000", "#00ff00");
         assert!(marks.iter().any(|mark| matches!(mark.mark, Mark::Bold)));
         assert!(marks.iter().any(|mark| matches!(mark.mark, Mark::Code)));
+    }
+
+    #[test]
+    fn parses_kyanote_protocol_links() {
+        let parsed =
+            parse_kyanote_uri("kyanote://open?vault=%2Ftmp%2Fvault&note=Notas%2FNota.md").unwrap();
+        assert_eq!(parsed.0, PathBuf::from("/tmp/vault"));
+        assert_eq!(parsed.1, "Notas/Nota.md");
+        assert!(parse_kyanote_uri("kyanote://open?note=Nota.md").is_none());
     }
 
     #[test]

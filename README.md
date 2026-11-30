@@ -246,6 +246,14 @@ chmod +x dist/Kyanote-x86_64.AppImage
 This installs `kyanote` into `~/.local/bin`, the icon into the hicolor theme, and the application
 entry into `~/.local/share/applications`. Use `PREFIX=/usr/local` for a system-wide install.
 
+The entry registers Markdown files (`text/markdown`) and the `kyanote://` scheme. Double-clicking
+a `.md` file opens it in the last vault when it lives there, or uses its folder as the vault root.
+The protocol form is:
+
+```text
+kyanote://open?vault=/absolute/vault&note=Notes/Note.md
+```
+
 > **GNOME/Wayland and the dock icon:** GNOME does not use the window's embedded icon. It resolves
 > the icon from the `.desktop` entry and may cache it for the session. If a new icon appears in
 > the app grid but not in the dock, log out and back in. See

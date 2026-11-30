@@ -58,8 +58,8 @@
 - [ ] macOS `.app` bundle and notarization.
 - [ ] Auto-update.
 - [ ] Flatpak/deb/rpm packages.
-- [ ] `.md` file association and double-click open.
-- [ ] `kyanote://` protocol handler.
+- [x] `.md` file association and double-click open.
+- [x] `kyanote://` protocol handler.
 - [ ] Real multi-window support.
 - [ ] Tray icon and quick capture.
 - [ ] Native menus.
@@ -109,4 +109,5 @@
 - [x] Keyboard tree navigation, focusable buttons and a global focus ring.
 - [x] Hybrid live-preview markers: active line raw, other lines hide inline syntax.
 - [x] Frontmatter aliases in wikilinks, switcher, backlinks and outgoing links.
-- [x] 121 tests passing; `fmt` and `clippy` clean.
+- [x] `.md` double-click open and `kyanote://` protocol parsing.
+- [x] 122 tests passing; `fmt` and `clippy` clean.
