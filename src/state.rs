@@ -633,7 +633,7 @@ pub fn init() -> State {
     let board_file = prefs
         .get::<String>("board_file")
         .filter(|name| !name.trim().is_empty())
-        .unwrap_or_else(|| "board.json".into());
+        .unwrap_or_else(|| "board.excalidraw".into());
     let quick_capture_shortcut = prefs.get::<bool>("quick_capture_shortcut").unwrap_or(false);
     let last = prefs
         .get::<String>("last_vault")
@@ -1626,7 +1626,15 @@ impl State {
         self.board_clear_selection();
         self.board_text_edit = None;
         self.board_stroke = None;
-        if let Some(path) = self.board_path() {
+        if let Some(mut path) = self.board_path() {
+            if !path.exists()
+                && let Some(root) = &self.root
+            {
+                let legacy = root.join("Boards").join("board.json");
+                if legacy.exists() {
+                    path = legacy;
+                }
+            }
             self.io.send(Command::ReadBoard { path });
         }
     }

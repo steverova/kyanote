@@ -1260,7 +1260,7 @@ fn e2e_experimental_board_toggles_and_adds_cards() {
     app.click("open-board");
     assert!(
         app.wait(|s| s.board_cards.len() == cards + 4),
-        "the board reloads from Boards/board.json"
+        "the board reloads from Boards/board.excalidraw"
     );
 }
 

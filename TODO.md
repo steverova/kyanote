@@ -1,6 +1,6 @@
 # Kyanote completion loop
 
-> **Release policy:** v0.6.3 is published. Bump, push, tag and release only when the user asks.
+> **Release policy:** v0.6.4 is published. Bump, push, tag and release only when the user asks.
 > Work locally and keep this checklist current.
 
 ## P0 — Editor core
@@ -129,7 +129,7 @@
 - [x] Inline table editing with live write-through; the table modal is gone.
 - [x] Link-to-note modal and a safe HTML subset for underline and text colour.
 - [x] Board: free drawing and connectors stay unselected, text cards wrap and pick Sans/Mono/Serif.
-- [x] Versioned `Boards/board.json` format and PNG export from the board toolbar.
+- [x] Board saved as `Boards/board.excalidraw`; legacy `board.json` migrates on open.
 - [x] Board file now uses the Excalidraw JSON envelope; PNG export is native `resvg`.
 - [x] New board button creates `Boards/Board.excalidraw` and remembers the last board file.
 - [x] Rune updated to commit `45e2375`.

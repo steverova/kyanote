@@ -57,9 +57,23 @@ pub struct Element {
     #[serde(default)]
     pub group_ids: Vec<String>,
     #[serde(default)]
+    pub index: Option<String>,
+    #[serde(default)]
+    pub frame_id: Option<String>,
+    #[serde(default)]
+    pub bound_elements: Option<Vec<BoundElement>>,
+    #[serde(default)]
     pub points: Vec<[f32; 2]>,
     #[serde(default)]
+    pub pressures: Vec<f32>,
+    #[serde(default)]
+    pub simulate_pressure: bool,
+    #[serde(default)]
+    pub stroke_options: serde_json::Value,
+    #[serde(default)]
     pub text: String,
+    #[serde(default)]
+    pub original_text: String,
     #[serde(default)]
     pub font_size: f32,
     #[serde(default)]
@@ -67,7 +81,15 @@ pub struct Element {
     #[serde(default)]
     pub text_align: String,
     #[serde(default)]
+    pub vertical_align: String,
+    #[serde(default)]
     pub container_id: Option<String>,
+    #[serde(default)]
+    pub line_height: f32,
+    #[serde(default)]
+    pub auto_resize: bool,
+    #[serde(default)]
+    pub base_font_size: Option<f32>,
     #[serde(default)]
     pub start_binding: Option<Binding>,
     #[serde(default)]
@@ -77,7 +99,15 @@ pub struct Element {
     #[serde(default)]
     pub end_arrowhead: Option<String>,
     #[serde(default)]
+    pub polygon: bool,
+    #[serde(default)]
+    pub elbowed: bool,
+    #[serde(default)]
     pub locked: bool,
+    #[serde(default)]
+    pub is_deleted: bool,
+    #[serde(default)]
+    pub link: Option<String>,
     #[serde(default)]
     pub seed: u64,
     #[serde(default)]
@@ -87,7 +117,17 @@ pub struct Element {
     #[serde(default)]
     pub updated: u64,
     #[serde(default)]
+    pub created: Option<u64>,
+    #[serde(default)]
     pub roundness: Option<serde_json::Value>,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoundElement {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub kind: String,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -101,7 +141,7 @@ pub struct Binding {
 }
 
 pub fn from_cards(cards: &[BoardCard], dark: bool, background: &str) -> File {
-    let elements = cards
+    let mut elements: Vec<Element> = cards
         .iter()
         .flat_map(|card| match card.kind {
             BoardKind::Card => {
@@ -114,9 +154,18 @@ pub fn from_cards(cards: &[BoardCard], dark: bool, background: &str) -> File {
                 label.width = (card.w - 24.0).max(1.0);
                 label.height = (card.h - 16.0).max(1.0);
                 label.text = card.label.clone();
+                label.original_text = card.label.clone();
                 label.font_size = 14.0;
+                label.base_font_size = Some(14.0);
                 label.font_family = 2;
+                label.line_height = 1.25;
+                label.vertical_align = "top".into();
+                label.auto_resize = true;
                 label.container_id = Some(card.id.to_string());
+                rect.bound_elements = Some(vec![BoundElement {
+                    id: label.id.clone(),
+                    kind: "text".into(),
+                }]);
                 vec![rect, label]
             }
             BoardKind::Rect | BoardKind::Ellipse | BoardKind::Diamond => {
@@ -132,7 +181,9 @@ pub fn from_cards(cards: &[BoardCard], dark: bool, background: &str) -> File {
             BoardKind::Text => {
                 let mut el = element(card, "text", dark);
                 el.text = card.label.clone();
+                el.original_text = card.label.clone();
                 el.font_size = card.text_size;
+                el.base_font_size = Some(card.text_size);
                 el.font_family = match card.font {
                     1 => 3,
                     2 => 2,
@@ -144,6 +195,9 @@ pub fn from_cards(cards: &[BoardCard], dark: bool, background: &str) -> File {
                     _ => "left",
                 }
                 .into();
+                el.vertical_align = "top".into();
+                el.line_height = 1.25;
+                el.auto_resize = true;
                 vec![el]
             }
             BoardKind::Line | BoardKind::Arrow | BoardKind::Draw => {
@@ -168,11 +222,44 @@ pub fn from_cards(cards: &[BoardCard], dark: bool, background: &str) -> File {
                         } else {
                             0
                         }));
+                } else {
+                    el.simulate_pressure = true;
+                    el.pressures = vec![0.5; el.points.len()];
+                    el.stroke_options = serde_json::json!({
+                        "variability": "variable",
+                        "streamline": 0.3
+                    });
                 }
                 vec![el]
             }
         })
         .collect();
+    let mut attached: Vec<(String, BoundElement)> = Vec::new();
+    for element in &elements {
+        if !matches!(element.kind.as_str(), "line" | "arrow") {
+            continue;
+        }
+        for target in [&element.start_binding, &element.end_binding]
+            .into_iter()
+            .flatten()
+        {
+            attached.push((
+                target.element_id.clone(),
+                BoundElement {
+                    id: element.id.clone(),
+                    kind: "arrow".into(),
+                },
+            ));
+        }
+    }
+    for (target, bound) in attached {
+        if let Some(element) = elements.iter_mut().find(|element| element.id == target) {
+            element
+                .bound_elements
+                .get_or_insert_with(Vec::new)
+                .push(bound);
+        }
+    }
     File {
         kind: "excalidraw".into(),
         version: 2,
@@ -364,6 +451,8 @@ fn element(card: &BoardCard, kind: &str, dark: bool) -> Element {
         seed: card.id,
         version: 1,
         updated: 1,
+        created: Some(1),
+        index: Some("a0".into()),
         ..Element::default()
     }
 }
@@ -426,6 +515,16 @@ mod tests {
         let file = from_cards(&state.board_cards, true, "#111111");
         let json = serde_json::to_string_pretty(&file).unwrap();
         assert!(json.contains("\"type\": \"excalidraw\""));
+        for key in [
+            "isDeleted",
+            "frameId",
+            "boundElements",
+            "originalText",
+            "verticalAlign",
+            "lineHeight",
+        ] {
+            assert!(json.contains(key), "missing {key}");
+        }
         let parsed: File = serde_json::from_str(&json).unwrap();
         let cards = to_cards(&parsed);
         assert_eq!(cards.len(), state.board_cards.len());
