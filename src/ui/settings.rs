@@ -71,6 +71,7 @@ pub fn overlay(s: &State, p: &Palette, dark: bool) -> El {
                 p,
                 t,
                 "toggle-board",
+                t.board_experimental,
                 None,
                 s.board_enabled,
                 |s: &mut State| s.toggle_board(),
@@ -84,6 +85,7 @@ pub fn overlay(s: &State, p: &Palette, dark: bool) -> El {
                 p,
                 t,
                 "toggle-quick-shortcut",
+                t.quick_capture_shortcut,
                 Some("Ctrl+Alt+N"),
                 s.quick_capture_shortcut,
                 |s: &mut State| s.toggle_quick_capture_shortcut(),
@@ -97,6 +99,7 @@ pub fn overlay(s: &State, p: &Palette, dark: bool) -> El {
                 p,
                 t,
                 "toggle-window-controls",
+                t.window_controls,
                 Some(t.inside_app),
                 s.window_controls_inside,
                 |s: &mut State| s.toggle_window_controls(),
@@ -148,6 +151,7 @@ pub fn overlay(s: &State, p: &Palette, dark: bool) -> El {
                 p,
                 t,
                 "toggle-line-numbers",
+                t.line_numbers,
                 Some(t.source_mode),
                 s.line_numbers,
                 |s: &mut State| s.toggle_line_numbers(),
@@ -157,9 +161,15 @@ pub fn overlay(s: &State, p: &Palette, dark: bool) -> El {
             p,
             &icons::SOURCE,
             t.wrap_lines,
-            toggle_switch(p, t, "toggle-wrap", None, s.wrap_lines, |s: &mut State| {
-                s.toggle_wrap_lines()
-            }),
+            toggle_switch(
+                p,
+                t,
+                "toggle-wrap",
+                t.wrap_lines,
+                None,
+                s.wrap_lines,
+                |s: &mut State| s.toggle_wrap_lines(),
+            ),
         ))
         .child(setting_row(
             p,
@@ -169,6 +179,7 @@ pub fn overlay(s: &State, p: &Palette, dark: bool) -> El {
                 p,
                 t,
                 "toggle-readable",
+                t.readable_width,
                 None,
                 s.readable_width,
                 |s: &mut State| s.toggle_readable_width(),
@@ -451,6 +462,7 @@ fn toggle_switch(
     p: &Palette,
     t: &Strings,
     key: &'static str,
+    label: &'static str,
     hint: Option<&'static str>,
     on: bool,
     f: impl Fn(&mut State) + 'static,
@@ -458,6 +470,7 @@ fn toggle_switch(
     let mut track = el()
         .key(key)
         .role("switch")
+        .label(label)
         .checked(on)
         .w(44.0)
         .h(24.0)

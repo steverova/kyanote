@@ -80,6 +80,7 @@
 - [ ] Golden screenshot tests per mode.
 - [x] Accessibility labels on text fields and table cells.
 - [x] Tree items and tabs expose roles, labels and expanded state.
+- [x] Switches, hybrid blocks, board shapes and link popup have names.
 - [ ] Accessibility audit and keyboard navigation pass.
 - [ ] More UI languages.
 - [ ] Configurable keyboard shortcuts.

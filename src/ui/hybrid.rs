@@ -124,6 +124,8 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
             let target = absolute.clone();
             pane = pane.child(
                 el().key(format!("hybrid-block-{index}"))
+                    .role("button")
+                    .label(format!("Block {}", index + 1))
                     .w_full()
                     .padding(6.0)
                     .radius(6.0)

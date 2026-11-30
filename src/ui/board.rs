@@ -579,6 +579,11 @@ fn element(s: &State, p: &Palette, dark: bool, index: usize, card: &BoardCard) -
         .is_some_and(|(edit_index, _)| *edit_index == index);
     let mut el = el()
         .key(format!("board-card-{}", card.id))
+        .label(if card.label.trim().is_empty() {
+            format!("Shape {}", card.id)
+        } else {
+            card.label.clone()
+        })
         .absolute(card.x, card.y)
         .size(card.w, card.h)
         .opacity(card.opacity);

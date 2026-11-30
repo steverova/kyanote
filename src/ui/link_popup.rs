@@ -137,6 +137,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
         );
 
     el().key("link-popup-layer")
+        .label(t.link_hint)
         .w_full()
         .h_full()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
