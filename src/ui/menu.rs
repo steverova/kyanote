@@ -21,6 +21,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         MenuTarget::Vault => 220.0,
         MenuTarget::Sidebar => 190.0,
         MenuTarget::Actions => 150.0,
+        MenuTarget::Selection(_) => 170.0,
     };
     let x = menu.x.clamp(8.0, (view_w - width - 8.0).max(8.0));
     let y = menu.y.clamp(8.0, (view_h - height - 8.0).max(8.0));
@@ -239,6 +240,21 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
             panel = panel.child(separator(p, &mut separator_index));
             panel = panel.child(color_label(p, t));
             panel = panel.child(color_row(s, p, dark, path));
+        }
+        MenuTarget::Selection(text) => {
+            panel = panel.child(heading(p, t.copy_selection));
+            let selected = text.clone();
+            panel = panel.child(item(
+                "ctx-copy-selection",
+                &icons::COPY,
+                t.copy_selection,
+                p,
+                false,
+                move |s, tx| {
+                    tx.copy(selected.clone());
+                    s.menu = None;
+                },
+            ));
         }
         MenuTarget::Vault => {
             panel = panel.child(heading(p, &s.vault_name()));

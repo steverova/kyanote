@@ -143,6 +143,9 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
   gantt, pie, mindmap, timeline, git graph, and more). No embedded JavaScript engine.
 - **`[[wikilink]]` autocomplete** while typing: arrow keys to navigate, Enter/Tab to insert.
 - **Wikilinks** with navigation, missing-note creation, and a **backlinks** panel.
+- **External links and images open in your browser.** Clicking `http(s)` or `mailto` links in
+  preview uses the system opener, and external images do the same. Right-click a selection in
+  preview to copy it.
 - **Interactive task lists** in preview: ticking `- [ ]` updates the Markdown.
 - **Code blocks** with a language picker when inserting and a copy button in preview.
 - **Properties/frontmatter:** a field panel and a YAML editor.

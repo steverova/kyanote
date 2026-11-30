@@ -302,6 +302,7 @@ pub struct Strings {
     pub reload: &'static str,
     pub history: &'static str,
     pub history_empty: &'static str,
+    pub copy_selection: &'static str,
 }
 
 pub fn strings(lang: Lang) -> &'static Strings {
@@ -545,6 +546,7 @@ static ES: Strings = Strings {
     reload: "Recargar",
     history: "Historial",
     history_empty: "Todavía no hay versiones.",
+    copy_selection: "Copiar selección",
 };
 
 static EN: Strings = Strings {
@@ -781,6 +783,7 @@ static EN: Strings = Strings {
     reload: "Reload",
     history: "History",
     history_empty: "No versions yet.",
+    copy_selection: "Copy selection",
 };
 
 #[cfg(test)]

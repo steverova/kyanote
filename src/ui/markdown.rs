@@ -37,7 +37,15 @@ pub fn render(s: &State, p: &Palette, dark: bool, source: &str, interactive_task
         .selectable(true)
         .copy_source(true)
         .image_frame(|block, frame| {
-            block.image_menu(rune::ImageMenu::new(frame.image).address(frame.src))
+            let src = frame.src.to_string();
+            let block = block.image_menu(rune::ImageMenu::new(frame.image).address(frame.src));
+            if src.starts_with("http://") || src.starts_with("https://") {
+                block.on_press_tx(move |_: &mut State, tx: &mut Tx| {
+                    let _ = tx.open_url(&src);
+                })
+            } else {
+                block
+            }
         })
         .images(move |src| {
             images

@@ -91,4 +91,5 @@
 - [x] Find match-case and whole-word toggles.
 - [x] Persistent `.kyanote/index.json` cache with mtime+size invalidation.
 - [x] Local version history snapshots with restore.
+- [x] External links/images open in the system browser; preview selection context menu.
 - [x] 117 tests passing; `fmt` and `clippy` clean.

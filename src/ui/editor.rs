@@ -301,6 +301,13 @@ fn split_pane(s: &State, p: &Palette, dark: bool, split: &crate::state::SplitPre
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
+                .on_secondary_press(|s: &mut State, press, tx: &mut Tx| {
+                    if let Some(text) = tx.text_selection().map(|sel| sel.text().to_string())
+                        && !text.is_empty()
+                    {
+                        s.open_menu(press.x, press.y, MenuTarget::Selection(text));
+                    }
+                })
                 .child(el().w_full().max_w(760.0).padding(24.0).child(rendered)),
         )
 }
@@ -460,6 +467,13 @@ fn preview(s: &State, p: &Palette, dark: bool) -> El {
         .min_h(0.0)
         .scroll(ScrollSpec {
             stick_bottom: false,
+        })
+        .on_secondary_press(|s: &mut State, press, tx: &mut Tx| {
+            if let Some(text) = tx.text_selection().map(|sel| sel.text().to_string())
+                && !text.is_empty()
+            {
+                s.open_menu(press.x, press.y, MenuTarget::Selection(text));
+            }
         })
         .child(row().w_full().justify_center().child(page))
 }

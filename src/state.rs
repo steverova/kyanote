@@ -316,6 +316,7 @@ pub enum MenuTarget {
     Vault,
     Sidebar,
     Actions,
+    Selection(String),
 }
 
 pub struct ContextMenu {
@@ -3085,15 +3086,20 @@ hr{{border-color:#ccc}}\
     }
 
     pub fn follow_link(&mut self, url: &str, tx: &mut Tx) {
-        let Some(target) = url.strip_prefix("kyanote://") else {
+        if let Some(target) = url.strip_prefix("kyanote://") {
+            let target = wikilink::decode(target);
+            if let Some(path) = self.resolve(&target) {
+                self.open_note(&path, tx);
+            } else {
+                self.new_tab_pending = false;
+                self.create_named(&target);
+            }
             return;
-        };
-        let target = wikilink::decode(target);
-        if let Some(path) = self.resolve(&target) {
-            self.open_note(&path, tx);
-        } else {
-            self.new_tab_pending = false;
-            self.create_named(&target);
+        }
+        if (url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:"))
+            && let Err(err) = tx.open_url(url)
+        {
+            self.error = Some(err.to_string());
         }
     }
 
