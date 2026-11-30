@@ -40,7 +40,9 @@ fn main() {
         on_key: Some(state::on_key),
         ..AppSpec::new("Kyanote", (1180.0, 760.0), state::init, view::view)
     };
-    let app = App::new(spec).titlebar(rune::Titlebar::new(44.0));
+    let app = App::new(spec)
+        .titlebar(rune::Titlebar::new(44.0))
+        .on_close(|s: &mut state::State, _: &mut Tx| s.flush_save());
     let app = if state::quick_capture_shortcut_enabled() {
         app.global_shortcut_named(
             "ctrl+alt+n",

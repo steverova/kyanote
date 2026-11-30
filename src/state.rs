@@ -370,6 +370,7 @@ pub struct State {
     pub dirty: bool,
     pub external_change: Option<String>,
     highlight_due: Option<Instant>,
+    save_due: Option<Instant>,
     pub edit_rev: u64,
     pub open_req: u64,
     pub switcher: Option<Switcher>,
@@ -575,6 +576,7 @@ pub fn init() -> State {
         dirty: false,
         external_change: None,
         highlight_due: None,
+        save_due: None,
         edit_rev: 0,
         open_req: 0,
         switcher: None,
@@ -771,6 +773,12 @@ pub fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
         }
     }
     changed |= s.expire_copy_feedback(Instant::now());
+    if let Some(due) = s.save_due
+        && Instant::now() >= due
+    {
+        s.flush_save();
+        changed = true;
+    }
     if let Some(due) = s.highlight_due
         && Instant::now() >= due
     {
@@ -2141,6 +2149,7 @@ impl State {
     }
 
     pub fn remove_vault(&mut self, path: &str) {
+        self.flush_save();
         self.recent.retain(|entry| entry != path);
         let _ = self.prefs.set("recent", &self.recent);
         let current = self
@@ -2175,6 +2184,7 @@ impl State {
     }
 
     pub fn open_vault(&mut self, path: PathBuf) {
+        self.flush_save();
         self.status = Status::OpeningVault;
         self.error = None;
         self.io.send(Command::OpenVault(path));
@@ -2246,6 +2256,7 @@ impl State {
     }
 
     fn park_active(&mut self) -> Option<String> {
+        self.flush_save();
         let path = self.current.clone()?;
         if self.loading {
             return Some(path);
@@ -2294,6 +2305,9 @@ impl State {
     pub fn close_tab(&mut self, index: usize, tx: &mut Tx) {
         if index >= self.tabs.len() {
             return;
+        }
+        if self.tabs.get(index) == self.current.as_ref() {
+            self.flush_save();
         }
         let path = self.tabs.remove(index);
         self.parked.remove(&path);
@@ -3598,19 +3612,31 @@ hr{{border-color:#ccc}}\
     }
 
     pub fn on_text_changed(&mut self) {
-        let Some(path) = self.current.clone() else {
+        let Some(_path) = self.current.clone() else {
             return;
         };
         self.edit_rev += 1;
         self.dirty = true;
         self.gutter_dirty = self.line_numbers && self.wrap_lines;
+        self.save_due = Some(Instant::now() + Duration::from_millis(420));
+        self.highlight_due = Some(Instant::now() + Duration::from_millis(60));
+        self.refresh_link_popup();
+    }
+
+    /// Send the pending autosave now.
+    pub fn flush_save(&mut self) {
+        if self.save_due.is_none() {
+            return;
+        }
+        self.save_due = None;
+        let Some(path) = self.current.clone() else {
+            return;
+        };
         self.io.send(Command::Write {
             path,
             text: self.editor.text.clone(),
             rev: self.edit_rev,
         });
-        self.highlight_due = Some(Instant::now() + Duration::from_millis(60));
-        self.refresh_link_popup();
     }
 
     pub fn refresh_link_popup(&mut self) {
@@ -3748,6 +3774,10 @@ hr{{border-color:#ccc}}\
         let Some(note) = self.current.clone() else {
             return;
         };
+        if self.images.len() > 256 {
+            let prefix = format!("{note}\u{1f}");
+            self.images.retain(|key, _| key.starts_with(&prefix));
+        }
         let note_dir = note
             .rsplit_once('/')
             .map(|(dir, _)| dir)
@@ -3768,6 +3798,7 @@ hr{{border-color:#ccc}}\
     }
 
     pub fn save_now(&mut self) {
+        self.save_due = None;
         let Some(path) = self.current.clone() else {
             return;
         };
@@ -3787,6 +3818,7 @@ hr{{border-color:#ccc}}\
             return;
         };
         self.external_change = None;
+        self.save_due = None;
         self.loading = true;
         self.open_req += 1;
         let req = self.open_req;
@@ -4240,6 +4272,7 @@ hr{{border-color:#ccc}}\
                 self.loading = false;
                 self.dirty = false;
                 self.external_change = None;
+                self.save_due = None;
                 self.edit_rev = 0;
                 self.status = Status::Saved;
                 let _ = self.prefs.set("last_note", &path);

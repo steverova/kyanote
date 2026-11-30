@@ -1919,6 +1919,24 @@ mod tests {
     }
 
     #[test]
+    fn scan_handles_a_large_vault_and_reuses_the_cache() {
+        let dir = std::env::temp_dir().join(format!("kyanote-scan-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for index in 0..300 {
+            fs::write(
+                dir.join(format!("Nota {index}.md")),
+                format!("# Nota {index}\n\n#tag{index} [[Otra]]\n"),
+            )
+            .unwrap();
+        }
+        assert_eq!(scan(&dir).len(), 300);
+        assert!(dir.join(".kyanote/index.json").is_file());
+        assert_eq!(scan(&dir).len(), 300);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn scan_keeps_and_refreshes_the_index_cache() {
         let dir = std::env::temp_dir().join(format!("kyanote-index-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);

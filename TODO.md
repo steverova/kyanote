@@ -73,6 +73,8 @@
 - [ ] Virtualize Hybrid blocks for huge notes.
 - [x] Debounced syntax highlighting and image scans while typing.
 - [x] Persistent index for fast rescans.
+- [x] UI-side autosave debounce with flush on tab switch/close/quit.
+- [x] Image cache trimmed when it grows past the current note.
 - [ ] Benchmarks for a 10k-note vault.
 - [ ] Golden screenshot tests per mode.
 - [x] Accessibility labels on text fields and table cells.
@@ -95,4 +97,5 @@
 - [x] Local version history snapshots with restore.
 - [x] External links/images open in the system browser; preview selection context menu.
 - [x] Debounced highlighting/images and accessibility labels.
-- [x] 117 tests passing; `fmt` and `clippy` clean.
+- [x] UI autosave debounce, safe flush points, and image cache trimming.
+- [x] 118 tests passing; `fmt` and `clippy` clean.

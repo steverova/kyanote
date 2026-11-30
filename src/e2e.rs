@@ -834,6 +834,7 @@ fn e2e_history_restores_a_previous_version() {
     app.source_mode();
     app.state_mut().editor = rune::TextEdit::new("# B\n");
     app.state_mut().on_text_changed();
+    app.state_mut().flush_save();
     app.state_mut().open_history();
     assert!(
         app.wait(|s| !s.history_entries.is_empty()),
