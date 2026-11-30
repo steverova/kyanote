@@ -205,6 +205,7 @@ pub enum SidebarView {
     Files,
     Bookmarks,
     Recent,
+    Tags,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3962,6 +3963,26 @@ hr{{border-color:#ccc}}\
             path: self.history_path.clone(),
             id,
         });
+    }
+
+    pub fn search_tag(&mut self, tag: &str) {
+        self.open_search();
+        if let Some(search) = &mut self.search {
+            search.query = TextEdit::new(format!("#{tag}"));
+        }
+        self.search_changed();
+    }
+
+    pub fn tag_counts(&self) -> Vec<(String, usize)> {
+        let mut counts: HashMap<String, usize> = HashMap::new();
+        for note in &self.notes {
+            for tag in &note.tags {
+                *counts.entry(tag.clone()).or_default() += 1;
+            }
+        }
+        let mut out: Vec<(String, usize)> = counts.into_iter().collect();
+        out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        out
     }
 
     pub fn open_search(&mut self) {

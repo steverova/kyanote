@@ -828,6 +828,24 @@ fn e2e_code_block_modal_inserts_a_language() {
 }
 
 #[test]
+fn e2e_global_tag_view_filters_the_vault() {
+    let mut app = E2e::new(
+        "tags-view",
+        &[("A.md", "# A\n\n#uno\n"), ("B.md", "# B\n\n#dos\n")],
+    );
+    app.click("view-tags");
+    assert!(app.rt().find("tag-view-uno").is_some());
+    app.click("tag-view-uno");
+    assert!(
+        app.state()
+            .search
+            .as_ref()
+            .is_some_and(|search| search.query.text == "#uno"),
+        "clicking a tag searches it"
+    );
+}
+
+#[test]
 fn e2e_tree_keyboard_navigation() {
     let mut app = E2e::new(
         "tree-keys",

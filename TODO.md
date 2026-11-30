@@ -44,7 +44,8 @@
 - [ ] Note/heading embeds.
 - [x] Aliases in frontmatter.
 - [ ] Backlinks with context and unlinked mentions.
-- [ ] Global tag pane with rename and counts.
+- [x] Global tag view with counts and click-to-search.
+- [ ] Rename a tag across the vault.
 - [ ] Templates with variables and folder rules.
 - [ ] Weekly/monthly notes and calendar.
 - [ ] Graph filters and groups.
@@ -110,4 +111,5 @@
 - [x] Hybrid live-preview markers: active line raw, other lines hide inline syntax.
 - [x] Frontmatter aliases in wikilinks, switcher, backlinks and outgoing links.
 - [x] `.md` double-click open and `kyanote://` protocol parsing.
-- [x] 122 tests passing; `fmt` and `clippy` clean.
+- [x] Global tag view with counts and click-to-search.
+- [x] 123 tests passing; `fmt` and `clippy` clean.

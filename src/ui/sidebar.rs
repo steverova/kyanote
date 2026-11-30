@@ -257,6 +257,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         SidebarView::Files => tree,
         SidebarView::Bookmarks => notes_view(s, p, t, true),
         SidebarView::Recent => notes_view(s, p, t, false),
+        SidebarView::Tags => tags_view(s, p, t),
     };
 
     col()
@@ -353,6 +354,14 @@ fn views_bar(s: &State, p: &Palette, t: &crate::i18n::Strings) -> El {
             |s: &mut State, _| s.set_sidebar_view(SidebarView::Bookmarks),
         ))
         .child(icon_toggle(
+            "view-tags",
+            &icons::TAG,
+            t.tags,
+            s.sidebar_view == SidebarView::Tags,
+            p,
+            |s: &mut State, _| s.set_sidebar_view(SidebarView::Tags),
+        ))
+        .child(icon_toggle(
             "view-recent",
             &icons::CLOCK,
             t.recent_view,
@@ -360,6 +369,55 @@ fn views_bar(s: &State, p: &Palette, t: &crate::i18n::Strings) -> El {
             p,
             |s: &mut State, _| s.set_sidebar_view(SidebarView::Recent),
         ))
+}
+
+fn tags_view(s: &State, p: &Palette, t: &crate::i18n::Strings) -> El {
+    let mut list = col().key("tags-list").w_full().gap(1.0).px(6.0).py(6.0);
+    let tags = s.tag_counts();
+    if tags.is_empty() {
+        list = list.child(
+            text(t.tags)
+                .font(type_::SECTION)
+                .color(p.faint)
+                .padding(10.0),
+        );
+    }
+    for (tag, count) in tags {
+        let selected = tag.clone();
+        list = list.child(
+            row()
+                .key(format!("tag-view-{tag}"))
+                .role("button")
+                .focusable(true)
+                .label(format!("#{tag} ({count})"))
+                .w_full()
+                .h(28.0)
+                .px(7.0)
+                .gap(7.0)
+                .center_y()
+                .radius(5.0)
+                .hover(p.hover)
+                .on_press(move |s: &mut State| s.search_tag(&selected))
+                .child(icon(&icons::TAG, 13.0).color(p.faint))
+                .child(
+                    text(format!("#{tag}"))
+                        .font(type_::LABEL)
+                        .color(p.text)
+                        .truncate()
+                        .grow(1.0),
+                )
+                .child(text(count.to_string()).font(type_::SECTION).color(p.faint)),
+        );
+    }
+    col()
+        .key("tags-view")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(rune::ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(list)
 }
 
 fn notes_view(s: &State, p: &Palette, t: &crate::i18n::Strings, bookmarks: bool) -> El {
