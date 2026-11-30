@@ -81,6 +81,8 @@
 - [x] Accessibility labels on text fields and table cells.
 - [x] Tree items and tabs expose roles, labels and expanded state.
 - [x] Switches, hybrid blocks, board shapes and link popup have names.
+- [x] All role=button elements are Tab stops with a global accent focus ring.
+- [x] File tree keyboard navigation (`⌘⇧E`, arrows, Enter, Escape).
 - [ ] Accessibility audit and keyboard navigation pass.
 - [ ] More UI languages.
 - [ ] Configurable keyboard shortcuts.
@@ -103,4 +105,5 @@
 - [x] UI autosave debounce, safe flush points, and image cache trimming.
 - [x] Scroll position restored per tab (caret was already kept in the parked buffer).
 - [x] Inactive Hybrid blocks memoized by content/theme/image readiness.
-- [x] 118 tests passing; `fmt` and `clippy` clean.
+- [x] Keyboard tree navigation, focusable buttons and a global focus ring.
+- [x] 119 tests passing; `fmt` and `clippy` clean.

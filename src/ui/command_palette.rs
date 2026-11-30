@@ -51,6 +51,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
             row()
                 .key(format!("command-{index}"))
                 .role("button")
+                .focusable(true)
                 .label(command.label.clone())
                 .w_full()
                 .h(34.0)

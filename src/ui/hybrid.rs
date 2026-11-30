@@ -27,6 +27,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                 row()
                     .key("hybrid-source")
                     .role("button")
+                    .focusable(true)
                     .label(t.source_mode)
                     .h(28.0)
                     .px(12.0)
@@ -99,6 +100,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                             text("✓")
                                 .key("hybrid-done")
                                 .role("button")
+                                .focusable(true)
                                 .label(t.save)
                                 .font(type_::LABEL)
                                 .color(p.accent)
@@ -125,6 +127,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
             pane = pane.child(
                 el().key(format!("hybrid-block-{index}"))
                     .role("button")
+                    .focusable(true)
                     .label(format!("Block {}", index + 1))
                     .w_full()
                     .padding(6.0)

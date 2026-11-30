@@ -290,6 +290,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
             row()
                 .key("board-close")
                 .role("button")
+                .focusable(true)
                 .label(t.close)
                 .size(26.0, 26.0)
                 .center()
@@ -1243,6 +1244,7 @@ fn chip(p: &Palette, label: &'static str, on: bool, f: impl Fn(&mut State) + 'st
     row()
         .key(format!("board-chip-{label}"))
         .role("button")
+        .focusable(true)
         .label(label)
         .h(24.0)
         .px(8.0)
@@ -1275,12 +1277,16 @@ fn tool(
     let mut button = row()
         .key(key)
         .role("button")
+        .focusable(true)
         .label(help.clone())
         .help(help)
         .size(28.0, 28.0)
         .center()
         .radius(6.0)
-        .on_press(move |s: &mut State| s.set_board_tool(value))
+        .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+            s.set_board_tool(value);
+            tx.blur();
+        })
         .micro_press();
     if on {
         button = button.fill(p.accent_soft);
@@ -1300,6 +1306,7 @@ fn icon_tool(
     row()
         .key(key)
         .role("button")
+        .focusable(true)
         .label(label)
         .help(label)
         .size(28.0, 28.0)
@@ -1320,6 +1327,7 @@ fn zoom_button(
     row()
         .key(key)
         .role("button")
+        .focusable(true)
         .label(label)
         .size(22.0, 22.0)
         .center()
@@ -1340,6 +1348,7 @@ fn zoom_icon(
     row()
         .key(key)
         .role("button")
+        .focusable(true)
         .label(label)
         .help(label)
         .size(22.0, 22.0)

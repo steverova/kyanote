@@ -501,6 +501,7 @@ fn item(
     row()
         .key(key)
         .role("button")
+        .focusable(true)
         .label(label)
         .w_full()
         .h(28.0)

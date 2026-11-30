@@ -218,6 +218,7 @@ fn button(
     row()
         .key(key)
         .role("button")
+        .focusable(true)
         .label(label)
         .h(30.0)
         .px(14.0)

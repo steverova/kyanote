@@ -58,6 +58,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
         graph = graph.child(
             el().key(format!("graph-node-{index}"))
                 .role("button")
+                .focusable(true)
                 .label(note.title.clone())
                 .size(
                     if current { 14.0 } else { 10.0 },
@@ -112,6 +113,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                     row()
                         .key("graph-close")
                         .role("button")
+                        .focusable(true)
                         .label(t.cancel)
                         .size(24.0, 24.0)
                         .center()
@@ -143,6 +145,7 @@ fn toggle(key: &'static str, label: &str, selected: bool, p: &Palette) -> El {
     row()
         .key(key)
         .role("button")
+        .focusable(true)
         .label(label)
         .h(26.0)
         .px(10.0)

@@ -99,7 +99,9 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
 - **Multi-vault:** keep several vault folders in the sidebar, switch between them, or remove
   them from the list without touching their files. Each vault remembers its last note, pins, and
   icon colors.
-- **File tree** with collapsible folders, icons, selection, and refresh.
+- **File tree** with collapsible folders, icons, selection, and refresh. `⌘⇧E` focuses it;
+  arrows navigate, Right/Left expand/collapse, Enter opens.
+- **Keyboard focus:** buttons, tabs and tree rows are Tab stops with a visible accent focus ring.
 - **Tabs** with independent buffers, per-tab close, reordering from the context menu, and `+`
   for a new note.
 - Create, delete, **rename, and move** notes. Renaming rewrites `[[wikilinks]]` across the vault
@@ -213,6 +215,7 @@ On macOS use `⌘`; on Windows/Linux use `Ctrl`.
 | `⌘E` / `Ctrl+E` | Cycle Source → Hybrid → Preview |
 | `⌘B` / `Ctrl+B` | Show/hide the right panel |
 | `⌘⇧B` / `Ctrl+Shift+B` | Show/hide the sidebar |
+| `⌘⇧E` / `Ctrl+Shift+E` | Focus the file tree (arrows navigate, Enter opens) |
 | `⌘R` / `Ctrl+R` | Re-read the vault |
 | `⌘,` / `Ctrl+,` | Settings |
 | `⌘/Ctrl + scroll` | Editor font size |

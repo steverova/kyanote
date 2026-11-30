@@ -77,6 +77,7 @@ pub fn render(s: &State, p: &Palette, dark: bool, source: &str, interactive_task
                             let mut button = row()
                                 .key("copy-code")
                                 .role("button")
+                                .focusable(true)
                                 .label(copy_label)
                                 .gap(4.0)
                                 .center_y()

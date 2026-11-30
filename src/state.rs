@@ -479,6 +479,8 @@ pub struct State {
     pub sidebar_w: f32,
     pub panel_w: f32,
     pub sidebar_view: SidebarView,
+    pub tree_focus: bool,
+    pub tree_cursor: Option<String>,
     pub recent_notes: Vec<String>,
     pub last_note: Option<String>,
     pub start_note: Option<String>,
@@ -727,6 +729,8 @@ pub fn init() -> State {
         sidebar_w,
         panel_w,
         sidebar_view: SidebarView::Files,
+        tree_focus: false,
+        tree_cursor: None,
         recent_notes,
         last_note,
         start_note,
@@ -832,6 +836,36 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.table_editor.is_some() && ev.key == Key::Escape {
         s.table_editor = None;
         return true;
+    }
+    if s.tree_focus {
+        match ev.key {
+            Key::Up => {
+                s.tree_move(-1, tx);
+                return true;
+            }
+            Key::Down => {
+                s.tree_move(1, tx);
+                return true;
+            }
+            Key::Left => {
+                s.tree_collapse(tx);
+                return true;
+            }
+            Key::Right => {
+                s.tree_expand(tx);
+                return true;
+            }
+            Key::Enter => {
+                s.tree_enter(tx);
+                return true;
+            }
+            Key::Escape => {
+                s.tree_focus = false;
+                tx.focus("editor", false);
+                return true;
+            }
+            _ => {}
+        }
     }
     if s.rename.is_some() || s.confirm.is_some() || s.new_folder.is_some() {
         if ev.key == Key::Escape {
@@ -1028,6 +1062,10 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if ev.is_command('s') {
         s.save_now();
+        return true;
+    }
+    if ev.is_command('e') && ev.mods.shift {
+        s.focus_tree(tx);
         return true;
     }
     if ev.is_command('e') {
@@ -3627,6 +3665,7 @@ hr{{border-color:#ccc}}\
         let Some(_path) = self.current.clone() else {
             return;
         };
+        self.tree_focus = false;
         self.edit_rev += 1;
         self.dirty = true;
         self.gutter_dirty = self.line_numbers && self.wrap_lines;
@@ -4099,6 +4138,101 @@ hr{{border-color:#ccc}}\
             parent = row.parent;
         }
         true
+    }
+
+    fn visible_rows(&self) -> Vec<usize> {
+        (0..self.rows.len())
+            .filter(|index| self.row_visible(*index))
+            .collect()
+    }
+
+    pub fn focus_tree(&mut self, tx: &mut Tx) {
+        let visible = self.visible_rows();
+        let Some(&first) = visible.first() else {
+            return;
+        };
+        let cursor = self
+            .tree_cursor
+            .clone()
+            .filter(|path| self.rows.iter().any(|row| &row.path == path))
+            .or_else(|| self.current.clone())
+            .filter(|path| self.rows.iter().any(|row| &row.path == path))
+            .unwrap_or_else(|| self.rows[first].path.clone());
+        self.tree_focus = true;
+        self.tree_cursor = Some(cursor.clone());
+        tx.focus_when_shown(format!("row-{cursor}"), false);
+    }
+
+    pub fn tree_move(&mut self, delta: isize, tx: &mut Tx) {
+        let visible = self.visible_rows();
+        if visible.is_empty() {
+            return;
+        }
+        let current = self
+            .tree_cursor
+            .as_deref()
+            .and_then(|path| {
+                visible
+                    .iter()
+                    .position(|index| self.rows[*index].path == path)
+            })
+            .unwrap_or(0);
+        let next = (current as isize + delta).clamp(0, visible.len() as isize - 1) as usize;
+        let index = visible[next];
+        let path = self.rows[index].path.clone();
+        self.tree_cursor = Some(path.clone());
+        tx.focus_when_shown(format!("row-{path}"), false);
+    }
+
+    pub fn tree_expand(&mut self, tx: &mut Tx) {
+        let Some(index) = self
+            .tree_cursor
+            .as_deref()
+            .and_then(|path| self.rows.iter().position(|row| row.path == path))
+        else {
+            return;
+        };
+        let row = &self.rows[index];
+        if row.is_dir {
+            let path = row.path.clone();
+            if self.expanded.insert(path) {
+                return;
+            }
+            self.tree_move(1, tx);
+        }
+    }
+
+    pub fn tree_collapse(&mut self, tx: &mut Tx) {
+        let Some(index) = self
+            .tree_cursor
+            .as_deref()
+            .and_then(|path| self.rows.iter().position(|row| row.path == path))
+        else {
+            return;
+        };
+        let row = &self.rows[index];
+        if row.is_dir && self.expanded.remove(&row.path) {
+            return;
+        }
+        if let Some(parent) = row.parent {
+            let path = self.rows[parent].path.clone();
+            self.tree_cursor = Some(path.clone());
+            tx.focus_when_shown(format!("row-{path}"), false);
+        }
+    }
+
+    pub fn tree_enter(&mut self, tx: &mut Tx) {
+        let Some(path) = self.tree_cursor.clone() else {
+            return;
+        };
+        let Some(row) = self.rows.iter().find(|row| row.path == path) else {
+            return;
+        };
+        if row.is_dir {
+            self.toggle_dir(&path);
+        } else {
+            self.open_note(&path, tx);
+        }
     }
 
     pub fn toggle_dir(&mut self, path: &str) {

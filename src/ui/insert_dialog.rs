@@ -141,7 +141,7 @@ pub fn image(s: &State, p: &Palette) -> El {
         t.image_from_file,
         dialog.tab == ImageTab::File,
         p,
-        |s: &mut State| {
+        |s: &mut State, _: &mut Tx| {
             if let Some(dialog) = &mut s.image_dialog {
                 dialog.tab = ImageTab::File;
             }
@@ -152,10 +152,11 @@ pub fn image(s: &State, p: &Palette) -> El {
         t.image_from_url,
         dialog.tab == ImageTab::Url,
         p,
-        |s: &mut State| {
+        |s: &mut State, tx: &mut Tx| {
             if let Some(dialog) = &mut s.image_dialog {
                 dialog.tab = ImageTab::Url;
             }
+            tx.focus_when_shown("image-url", false);
         },
     );
 
@@ -172,6 +173,7 @@ pub fn image(s: &State, p: &Palette) -> El {
                         row()
                             .key("image-choose-file")
                             .role("button")
+                            .focusable(true)
                             .label(t.choose_file)
                             .h(30.0)
                             .px(12.0)
@@ -296,17 +298,18 @@ fn tab_button(
     label: &str,
     on: bool,
     p: &Palette,
-    f: impl Fn(&mut State) + 'static,
+    f: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
     let mut button = row()
         .key(key)
         .role("button")
+        .focusable(true)
         .label(label)
         .h(28.0)
         .px(12.0)
         .center()
         .radius(6.0)
-        .on_press(f);
+        .on_press_tx(f);
     button = if on {
         button.fill(p.accent_soft).border(1.0, p.accent)
     } else {
@@ -335,6 +338,7 @@ fn dialog_buttons(
             row()
                 .key(cancel_key)
                 .role("button")
+                .focusable(true)
                 .label(t.cancel)
                 .h(30.0)
                 .px(14.0)
@@ -350,6 +354,7 @@ fn dialog_buttons(
             row()
                 .key(submit_key)
                 .role("button")
+                .focusable(true)
                 .label(t.insert)
                 .h(30.0)
                 .px(14.0)

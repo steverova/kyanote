@@ -60,6 +60,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                     row()
                         .key("capture-close")
                         .role("button")
+                        .focusable(true)
                         .label(t.close)
                         .size(26.0, 26.0)
                         .center()

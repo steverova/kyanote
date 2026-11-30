@@ -14,6 +14,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let dark = s.dark(system_dark);
     let p = palette(dark, s.accent);
+    cx.focus_ring(2.0, 2.0, p.accent);
     cx.set_titlebar(Titlebar::new(44.0).controls(!s.window_controls_inside));
     cx.caption_color(if dark { Color::WHITE } else { Color::BLACK });
 

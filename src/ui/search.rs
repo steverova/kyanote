@@ -56,6 +56,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
     let replace_button = row()
         .key("replace-all")
         .role("button")
+        .focusable(true)
         .label(if confirm_replace {
             t.confirm_replace
         } else {
@@ -106,6 +107,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                     row()
                         .key(format!("search-tag-{tag}"))
                         .role("button")
+                        .focusable(true)
                         .label(format!("#{tag}"))
                         .w_full()
                         .h(30.0)
@@ -170,6 +172,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                 row()
                     .key(format!("search-hit-{index}"))
                     .role("button")
+                    .focusable(true)
                     .label(hit.title.clone())
                     .w_full()
                     .h(52.0)
@@ -229,6 +232,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                     row()
                         .key("search-close")
                         .role("button")
+                        .focusable(true)
                         .label(t.cancel)
                         .size(24.0, 24.0)
                         .center()

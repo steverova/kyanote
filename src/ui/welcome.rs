@@ -93,6 +93,7 @@ pub fn view(s: &State, p: &Palette, cx: &mut Cx<State>) -> El {
     let open = row()
         .key("open-vault")
         .role("button")
+        .focusable(true)
         .label(t.open_vault)
         .h(40.0)
         .px(18.0)

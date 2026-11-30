@@ -828,6 +828,25 @@ fn e2e_code_block_modal_inserts_a_language() {
 }
 
 #[test]
+fn e2e_tree_keyboard_navigation() {
+    let mut app = E2e::new(
+        "tree-keys",
+        &[("Carpeta/Nota.md", "# A\n"), ("Otra.md", "# B\n")],
+    );
+    app.command_shift('e');
+    assert!(app.state().tree_focus, "Cmd-Shift-E focuses the tree");
+    let first = app.state().tree_cursor.clone();
+    assert!(first.is_some());
+    app.key_down(Key::Down);
+    assert_ne!(app.state().tree_cursor, first, "Down moves the cursor");
+    app.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    assert!(!app.state().tree_focus, "Escape leaves the tree");
+}
+
+#[test]
 fn e2e_history_restores_a_previous_version() {
     let mut app = E2e::new("history", &[("Nota.md", "# A\n")]);
     app.open_note("Nota.md");
