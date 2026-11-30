@@ -1865,6 +1865,7 @@ fn replace_all(
         let text = String::from_utf8_lossy(&bytes);
         let (next, found) = replace_text(&text, query, replacement);
         if found > 0 {
+            snapshot_history(root, &note.path, &text, true);
             fs::write(&full, next)
                 .map_err(|err| format!("No se pudo escribir {}: {err}", full.display()))?;
             count += found;
@@ -1895,18 +1896,7 @@ fn backup_vault(root: &Path) -> Result<(PathBuf, usize), String> {
     fs::create_dir_all(&target)
         .map_err(|err| format!("No se pudo crear {}: {err}", target.display()))?;
     let mut count = 0;
-    for note in scan(root) {
-        let from = root.join(note.path.replace('/', std::path::MAIN_SEPARATOR_STR));
-        let to = target.join(note.path.replace('/', std::path::MAIN_SEPARATOR_STR));
-        if let Some(parent) = to.parent()
-            && fs::create_dir_all(parent).is_err()
-        {
-            continue;
-        }
-        if fs::copy(&from, &to).is_ok() {
-            count += 1;
-        }
-    }
+    copy_backup_tree(root, root, &target, &mut count);
     if count == 0 {
         let _ = fs::remove_dir_all(&target);
         return Ok((dir, 0));
@@ -1914,6 +1904,46 @@ fn backup_vault(root: &Path) -> Result<(PathBuf, usize), String> {
     let _ = fs::write(&last, now.to_string());
     prune_backups(&dir);
     Ok((target, count))
+}
+
+fn copy_backup_tree(root: &Path, dir: &Path, target: &Path, count: &mut usize) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.')
+            || matches!(
+                name.as_str(),
+                "node_modules" | "target" | "dist" | "build" | "out"
+            )
+        {
+            continue;
+        }
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_symlink() {
+            continue;
+        }
+        let path = entry.path();
+        if kind.is_dir() {
+            copy_backup_tree(root, &path, target, count);
+            continue;
+        }
+        let Ok(rel) = path.strip_prefix(root) else {
+            continue;
+        };
+        let to = target.join(rel);
+        if let Some(parent) = to.parent()
+            && fs::create_dir_all(parent).is_err()
+        {
+            continue;
+        }
+        if fs::copy(&path, &to).is_ok() {
+            *count += 1;
+        }
+    }
 }
 
 fn prune_backups(dir: &Path) {
@@ -1950,6 +1980,7 @@ fn rename_tag(root: Option<&Path>, from: &str, to: &str) -> Result<(usize, Vec<S
         let text = String::from_utf8_lossy(&bytes);
         let (next, found) = rename_tag_text(&text, from, to);
         if found > 0 {
+            snapshot_history(root, &note.path, &text, true);
             fs::write(&full, next)
                 .map_err(|err| format!("No se pudo escribir {}: {err}", full.display()))?;
             count += found;
@@ -2171,6 +2202,10 @@ mod tests {
         }
         assert_eq!(fs::read_to_string(dir.join("a.md")).unwrap(), "chau chau\n");
         assert_eq!(fs::read_to_string(dir.join("b.md")).unwrap(), "chau\n");
+        assert!(
+            dir.join(".kyanote/history/a.md").is_dir(),
+            "bulk replace snapshots the old note"
+        );
 
         io.send(Command::Capture {
             name: "Capturas/Idea.md".into(),
@@ -2195,9 +2230,14 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("Notas")).unwrap();
         fs::write(dir.join("Notas/A.md"), "# A\n").unwrap();
+        fs::write(dir.join("Notas/foto.png"), [137, 80, 78, 71]).unwrap();
+        fs::create_dir_all(dir.join("Boards")).unwrap();
+        fs::write(dir.join("Boards/board.json"), "[]").unwrap();
         let (path, count) = backup_vault(&dir).unwrap();
-        assert_eq!(count, 1);
+        assert_eq!(count, 3);
         assert!(path.join("Notas/A.md").is_file());
+        assert!(path.join("Notas/foto.png").is_file());
+        assert!(path.join("Boards/board.json").is_file());
         let (_, again) = backup_vault(&dir).unwrap();
         assert_eq!(again, 0, "a recent backup is reused");
         let _ = fs::remove_dir_all(&dir);

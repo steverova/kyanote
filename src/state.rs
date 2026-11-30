@@ -1357,6 +1357,9 @@ impl State {
     pub fn toggle_auto_backups(&mut self) {
         self.auto_backups = !self.auto_backups;
         let _ = self.prefs.set("auto_backups", &self.auto_backups);
+        if self.auto_backups && self.root.is_some() {
+            self.io.send(Command::BackupVault);
+        }
     }
 
     /// Forget the wrapped gutter after the editor text or its layout changes. The next view

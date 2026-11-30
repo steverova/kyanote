@@ -30,7 +30,9 @@
 
 - [x] Trash/recycle bin with restore and empty.
 - [x] Local version history / file recovery.
-- [x] Automatic vault backups (hourly, five rotating copies under `.kyanote/backups`).
+- [x] Automatic vault backups (hourly, five rotating copies of notes, attachments and boards).
+- [x] Bulk replace and tag rename snapshot the old note before writing.
+- [x] Note embeds skip frontmatter.
 - [x] Conflict resolution when a file changes on disk.
 - [x] Persistent index for large vaults.
 - [x] Ignore folders (`.git`, `node_modules`, `target`).

@@ -13,6 +13,25 @@ use crate::state::State;
 use crate::theme::Palette;
 use crate::wikilink;
 
+fn strip_frontmatter(text: &str) -> &str {
+    let Some(rest) = text.strip_prefix("---") else {
+        return text;
+    };
+    let rest = rest
+        .strip_prefix("\r\n")
+        .or_else(|| rest.strip_prefix('\n'));
+    let Some(rest) = rest else { return text };
+    let mut offset = text.len() - rest.len();
+    for line in rest.split_inclusive('\n') {
+        let trimmed = line.trim_end_matches(['\n', '\r']);
+        if trimmed.trim() == "---" {
+            return &text[offset + line.len()..];
+        }
+        offset += line.len();
+    }
+    text
+}
+
 fn expand_block_embeds(s: &State, source: &str) -> String {
     let mut out = String::with_capacity(source.len());
     let mut fence = false;
@@ -68,7 +87,7 @@ fn expand_embed_line(s: &State, line: &str) -> String {
                             wikilink::block_text(text, anchor)
                         }
                         Some(anchor) => wikilink::heading_text(text, anchor),
-                        None => Some(text.to_string()),
+                        None => Some(strip_frontmatter(text).to_string()),
                     };
                     if let Some(body) = body
                         && !body.trim().is_empty()
@@ -222,7 +241,8 @@ mod tests {
         ));
         s.embeds.insert(
             "Target.md".into(),
-            "# Target\n\nIntro\n\n## Part\n\nBody\n\n## Other\n\nEnd\n".into(),
+            "---\ntitle: Target\n---\n# Target\n\nIntro\n\n## Part\n\nBody\n\n## Other\n\nEnd\n"
+                .into(),
         );
         let heading = expand_block_embeds(&s, "![[Target#Part]]\n");
         assert!(heading.contains("Body"));
@@ -230,6 +250,10 @@ mod tests {
         assert!(!heading.contains("End"));
         let whole = expand_block_embeds(&s, "![[Target]]\n");
         assert!(whole.contains("Intro") && whole.contains("End"));
+        assert!(
+            !whole.contains("title: Target"),
+            "frontmatter is not embedded"
+        );
     }
 
     #[test]
