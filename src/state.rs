@@ -476,6 +476,7 @@ pub struct State {
     pub vault_menu: bool,
     pub board_enabled: bool,
     pub board_open: bool,
+    pub board_file: String,
     pub board_cards: Vec<BoardCard>,
     pub board_next_id: u64,
     pub board_drag: Vec<(usize, f32, f32)>,
@@ -629,6 +630,10 @@ pub fn init() -> State {
     let recent = prefs.get::<Vec<String>>("recent").unwrap_or_default();
     let recent_notes = prefs.get::<Vec<String>>("recent_notes").unwrap_or_default();
     let board_enabled = prefs.get::<bool>("board_enabled").unwrap_or(false);
+    let board_file = prefs
+        .get::<String>("board_file")
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| "board.json".into());
     let quick_capture_shortcut = prefs.get::<bool>("quick_capture_shortcut").unwrap_or(false);
     let last = prefs
         .get::<String>("last_vault")
@@ -706,6 +711,7 @@ pub fn init() -> State {
         vault_menu: false,
         board_enabled,
         board_open: false,
+        board_file,
         board_next_id: 3,
         board_cards: vec![
             BoardCard {
@@ -1564,7 +1570,31 @@ impl State {
     fn board_path(&self) -> Option<PathBuf> {
         self.root
             .as_ref()
-            .map(|root| root.join("Boards").join("board.json"))
+            .map(|root| root.join("Boards").join(&self.board_file))
+    }
+
+    /// Create a new board file next to the default one and make it current.
+    pub fn new_board_file(&mut self) {
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        let dir = root.join("Boards");
+        let mut index = 1;
+        let name = loop {
+            let candidate = if index == 1 {
+                "Board.excalidraw".to_string()
+            } else {
+                format!("Board {index}.excalidraw")
+            };
+            if !dir.join(&candidate).exists() {
+                break candidate;
+            }
+            index += 1;
+        };
+        self.board_file = name;
+        let _ = self.prefs.set("board_file", &self.board_file);
+        self.new_board();
+        self.board_save();
     }
 
     pub fn new_board(&mut self) {
@@ -6895,6 +6925,24 @@ mod tests {
         assert!(width > 0.0 && height > 0.0);
         assert!(svg.contains("<svg") && svg.contains("</svg>"));
         assert!(svg.contains("<polyline"));
+    }
+
+    #[test]
+    fn new_board_file_picks_an_unused_name() {
+        let mut s = demo_state();
+        let dir = std::env::temp_dir().join(format!("kyanote-new-board-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        s.root = Some(dir.clone());
+        s.board_cards.clear();
+        s.new_board_file();
+        assert_eq!(s.board_file, "Board.excalidraw");
+        assert!(s.board_cards.is_empty());
+        std::fs::create_dir_all(dir.join("Boards")).unwrap();
+        std::fs::write(dir.join("Boards/Board.excalidraw"), "{}").unwrap();
+        s.new_board_file();
+        assert_eq!(s.board_file, "Board 2.excalidraw");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

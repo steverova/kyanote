@@ -316,7 +316,31 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                 .color(p.text),
         )
         .child(text(t.board_hint).font(type_::section()).color(p.faint))
+        .child(
+            text(format!("Boards/{}", s.board_file))
+                .key("board-file")
+                .font(type_::section())
+                .color(p.faint.alpha(0.8))
+                .truncate(),
+        )
         .child(el().grow(1.0))
+        .child(
+            row()
+                .key("board-new-file")
+                .role("button")
+                .focusable(true)
+                .label(t.new_board)
+                .h(24.0)
+                .px(8.0)
+                .gap(4.0)
+                .center_y()
+                .radius(5.0)
+                .hover(p.hover)
+                .on_press(|s: &mut State| s.new_board_file())
+                .micro_press()
+                .child(icon(&icons::PLUS, 12.0).color(p.accent))
+                .child(text(t.new_board).font(type_::section()).color(p.muted)),
+        )
         .child(
             row()
                 .key("board-close")

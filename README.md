@@ -209,9 +209,9 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
   follow it when it moves, and a palette button opens stroke/background/width/style defaults that
   new shapes inherit. Freehand strokes and connectors stay unselected while their tool is active,
   so you can keep drawing; switch to Select to box and move one. Text cards support multiple lines
-  and Sans/Mono/Serif families. The board is saved in `Boards/board.json` with the standard
-  Excalidraw envelope (`type`, `version`, `elements`, `appState`) and can be exported to PNG from
-  the toolbar. Enable it in Settings.
+  and Sans/Mono/Serif families. **New board** creates `Boards/Board.excalidraw`; the board is saved
+  in `Boards/board.json` with the standard Excalidraw envelope. **Export PNG** is in the toolbar.
+  Enable it in Settings.
 
 ### Appearance and platform
 
