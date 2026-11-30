@@ -2873,7 +2873,15 @@ hr{{border-color:#ccc}}\
 
     /// Style inline Markdown inside the active block so it reads closer to Live Preview.
     fn style_hybrid(&mut self) {
-        let marks = inline_marks(&self.hybrid_edit.text);
+        let p = crate::theme::palette(self.dark(self.system_dark.get()), self.accent);
+        let background = p.editor.hex();
+        let accent = p.accent.hex();
+        let marks = inline_marks(
+            &self.hybrid_edit.text,
+            self.hybrid_edit.range().0,
+            &background[..7],
+            &accent[..7],
+        );
         self.hybrid_edit.set_marks(marks);
     }
 
@@ -5376,12 +5384,13 @@ fn demo_with(s: &mut State, notes: &[(&str, &str); 4]) {
     s.highlight_editor();
 }
 
-fn inline_marks(text: &str) -> Vec<MarkRange> {
+fn inline_marks(text: &str, caret: usize, background: &str, accent: &str) -> Vec<MarkRange> {
     let mut out = Vec::new();
     let mut fence = false;
     let mut offset = 0;
     for line in text.split_inclusive('\n') {
         let body = line.trim_end_matches(['\n', '\r']);
+        let active = caret >= offset && caret <= offset + body.len();
         let trimmed = body.trim_start();
         if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
             fence = !fence;
@@ -5391,16 +5400,31 @@ fn inline_marks(text: &str) -> Vec<MarkRange> {
         if !fence {
             let hashes = body.chars().take_while(|c| *c == '#').count();
             if hashes > 0 && hashes <= 6 && body[hashes..].starts_with(' ') {
+                if !active {
+                    out.push(MarkRange::new(
+                        offset..offset + hashes + 1,
+                        Mark::Color(background.to_string()),
+                    ));
+                }
+                out.push(MarkRange::new(
+                    offset..offset + body.len(),
+                    Mark::Color(accent.to_string()),
+                ));
                 out.push(MarkRange::new(offset..offset + body.len(), Mark::Bold));
             }
-            inline_spans(body, offset, &mut out);
+            inline_spans(body, offset, active, background, &mut out);
         }
         offset += line.len();
     }
     out
 }
 
-fn inline_spans(line: &str, base: usize, out: &mut Vec<MarkRange>) {
+fn inline_spans(line: &str, base: usize, active: bool, background: &str, out: &mut Vec<MarkRange>) {
+    let hide = |range: std::ops::Range<usize>, out: &mut Vec<MarkRange>| {
+        if !active {
+            out.push(MarkRange::new(range, Mark::Color(background.to_string())));
+        }
+    };
     let mut i = 0;
     while i < line.len() {
         let rest = &line[i..];
@@ -5410,6 +5434,8 @@ fn inline_spans(line: &str, base: usize, out: &mut Vec<MarkRange>) {
             let start = i + 2;
             let finish = start + end;
             if finish > start {
+                hide(base + i..base + start, out);
+                hide(base + finish..base + finish + 2, out);
                 out.push(MarkRange::new(base + start..base + finish, Mark::Bold));
             }
             i = finish + 2;
@@ -5421,6 +5447,8 @@ fn inline_spans(line: &str, base: usize, out: &mut Vec<MarkRange>) {
             let start = i + 2;
             let finish = start + end;
             if finish > start {
+                hide(base + i..base + start, out);
+                hide(base + finish..base + finish + 2, out);
                 out.push(MarkRange::new(base + start..base + finish, Mark::Strike));
             }
             i = finish + 2;
@@ -5432,6 +5460,8 @@ fn inline_spans(line: &str, base: usize, out: &mut Vec<MarkRange>) {
             let start = i + 1;
             let finish = start + end;
             if finish > start {
+                hide(base + i..base + start, out);
+                hide(base + finish..base + finish + 1, out);
                 out.push(MarkRange::new(base + start..base + finish, Mark::Code));
             }
             i = finish + 1;
@@ -5444,6 +5474,8 @@ fn inline_spans(line: &str, base: usize, out: &mut Vec<MarkRange>) {
             let start = i + 1;
             let finish = start + end;
             if finish > start {
+                hide(base + i..base + start, out);
+                hide(base + finish..base + finish + 1, out);
                 out.push(MarkRange::new(base + start..base + finish, Mark::Italic));
             }
             i = finish + 1;
@@ -5697,7 +5729,7 @@ mod tests {
 
     #[test]
     fn inline_marks_find_bold_and_code() {
-        let marks = inline_marks("a **bold** and `code`\n");
+        let marks = inline_marks("a **bold** and `code`\n", 0, "#000000", "#00ff00");
         assert!(marks.iter().any(|mark| matches!(mark.mark, Mark::Bold)));
         assert!(marks.iter().any(|mark| matches!(mark.mark, Mark::Code)));
     }

@@ -128,8 +128,9 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
   Mermaid, callouts, links, images, tables, separators, properties, undo/redo, and clear
   formatting. Inline formats are toggles: pressing bold twice restores the original text.
 - **Hybrid mode:** each block renders as preview; click one block to edit only that block, with
-  the same toolbar targeting the active block. Tables open **inline** in the block as a cell grid,
-  not in a modal or raw pipes.
+  the same toolbar targeting the active block. Inside the active block, non-active lines hide
+  inline markers and keep bold/italic/code styling, while the caret line shows the raw Markdown.
+  Tables open **inline** in the block as a cell grid, not in a modal or raw pipes.
 - **Split preview:** open a live rendered pane beside the Source editor.
 - **Obsidian-like table insertion:** the table command inserts a standalone 2×2 GFM table and
   places the caret in the first header cell. Tab / Shift+Tab move between cells and add a row from

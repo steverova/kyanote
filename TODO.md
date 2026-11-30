@@ -23,7 +23,8 @@
 - [x] Session restore: scroll and caret per tab.
 - [ ] Tabs: drag to reorder and move into split panes.
 - [x] External-change conflict banner.
-- [ ] True Live Preview (rendered text, raw only on the active line).
+- [x] Hybrid live preview: active line raw, other lines hide inline syntax and keep styling.
+- [ ] True whole-document Live Preview outside Hybrid blocks.
 
 ## P1 — Data trust
 
@@ -106,4 +107,5 @@
 - [x] Scroll position restored per tab (caret was already kept in the parked buffer).
 - [x] Inactive Hybrid blocks memoized by content/theme/image readiness.
 - [x] Keyboard tree navigation, focusable buttons and a global focus ring.
+- [x] Hybrid live-preview markers: active line raw, other lines hide inline syntax.
 - [x] 119 tests passing; `fmt` and `clippy` clean.
