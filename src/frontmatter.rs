@@ -56,6 +56,50 @@ pub fn block(yaml: &str) -> String {
     }
 }
 
+/// Alias names from frontmatter (`aliases: a, b` or a YAML list).
+pub fn aliases(yaml: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut in_list = false;
+    for line in yaml.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if let Some((key, value)) = trimmed.split_once(':') {
+            let key = key.trim().to_lowercase();
+            if key == "aliases" || key == "alias" {
+                in_list = value.trim().is_empty();
+                out.extend(split_aliases(value));
+                continue;
+            }
+            if in_list {
+                break;
+            }
+        }
+        if in_list && let Some(value) = trimmed.strip_prefix("- ") {
+            out.extend(split_aliases(value));
+        }
+    }
+    out
+}
+
+fn split_aliases(value: &str) -> Vec<String> {
+    value
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .split(',')
+        .map(|alias| {
+            alias
+                .trim()
+                .trim_matches('"')
+                .trim_matches('\'')
+                .to_string()
+        })
+        .filter(|alias| !alias.is_empty())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,5 +123,13 @@ mod tests {
     #[test]
     fn empty_yaml_removes_the_block() {
         assert_eq!(block("  "), "");
+    }
+
+    #[test]
+    fn reads_inline_and_list_aliases() {
+        assert_eq!(aliases("aliases: Uno, Dos"), ["Uno", "Dos"]);
+        assert_eq!(aliases("aliases: [Uno, Dos]"), ["Uno", "Dos"]);
+        assert_eq!(aliases("aliases:\n  - Uno\n  - Dos"), ["Uno", "Dos"]);
+        assert!(aliases("tags: uno\naliases: Tres").contains(&"Tres".to_string()));
     }
 }

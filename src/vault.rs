@@ -47,6 +47,7 @@ struct CachedNote {
     title: String,
     links: Vec<String>,
     tags: Vec<String>,
+    aliases: Vec<String>,
     modified: u64,
     len: u64,
 }
@@ -58,6 +59,7 @@ impl CachedNote {
             title: self.title.clone(),
             links: self.links.clone(),
             tags: self.tags.clone(),
+            aliases: self.aliases.clone(),
             modified: self.modified / 1000,
         }
     }
@@ -75,6 +77,7 @@ pub struct NoteMeta {
     /// Normalized wikilink targets found in the note.
     pub links: Vec<String>,
     pub tags: Vec<String>,
+    pub aliases: Vec<String>,
     #[allow(dead_code)]
     pub modified: u64,
 }
@@ -87,11 +90,15 @@ impl NoteMeta {
             .unwrap_or(&path)
             .trim_end_matches(".md")
             .to_string();
+        let aliases = crate::frontmatter::parse(text)
+            .map(|front| crate::frontmatter::aliases(&front.yaml))
+            .unwrap_or_default();
         NoteMeta {
             path,
             title,
             links: wikilink::targets(text),
             tags: wikilink::tags(text),
+            aliases,
             modified,
         }
     }
@@ -1497,6 +1504,7 @@ fn walk(
             title: note.title.clone(),
             links: note.links.clone(),
             tags: note.tags.clone(),
+            aliases: note.aliases.clone(),
             modified: modified_ms,
             len,
         };

@@ -146,6 +146,8 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
   gantt, pie, mindmap, timeline, git graph, and more). No embedded JavaScript engine.
 - **`[[wikilink]]` autocomplete** while typing: arrow keys to navigate, Enter/Tab to insert.
 - **Wikilinks** with navigation, missing-note creation, and a **backlinks** panel.
+- **Aliases** from frontmatter (`aliases: Home, Inicio`) resolve in wikilinks, the switcher,
+  backlinks and outgoing links.
 - **External links and images open in your browser.** Clicking `http(s)` or `mailto` links in
   preview uses the system opener, and external images do the same. Right-click a selection in
   preview to copy it.

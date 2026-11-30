@@ -42,7 +42,7 @@
 - [ ] Bases/database views over frontmatter (table, list, gallery, board).
 - [ ] Block references (`^id`) and block transclusion.
 - [ ] Note/heading embeds.
-- [ ] Aliases in frontmatter.
+- [x] Aliases in frontmatter.
 - [ ] Backlinks with context and unlinked mentions.
 - [ ] Global tag pane with rename and counts.
 - [ ] Templates with variables and folder rules.
@@ -108,4 +108,5 @@
 - [x] Inactive Hybrid blocks memoized by content/theme/image readiness.
 - [x] Keyboard tree navigation, focusable buttons and a global focus ring.
 - [x] Hybrid live-preview markers: active line raw, other lines hide inline syntax.
-- [x] 119 tests passing; `fmt` and `clippy` clean.
+- [x] Frontmatter aliases in wikilinks, switcher, backlinks and outgoing links.
+- [x] 121 tests passing; `fmt` and `clippy` clean.

@@ -3206,6 +3206,7 @@ hr{{border-color:#ccc}}\
             .find(|n| {
                 n.path.trim_end_matches(".md").to_lowercase() == target
                     || n.title.to_lowercase() == target
+                    || n.aliases.iter().any(|alias| alias.to_lowercase() == target)
             })
             .map(|n| n.path.clone())
     }
@@ -3735,9 +3736,7 @@ hr{{border-color:#ccc}}\
         let mut scored: Vec<(i32, &NoteMeta)> = self
             .notes
             .iter()
-            .filter_map(|note| {
-                fuzzy_score(&query, &note.title.to_lowercase()).map(|score| (score, note))
-            })
+            .filter_map(|note| note_score(&query, note).map(|score| (score, note)))
             .collect();
         scored.sort_by_key(|(score, note)| (-*score, note.title.to_lowercase()));
         scored.into_iter().take(8).map(|(_, note)| note).collect()
@@ -4084,9 +4083,7 @@ hr{{border-color:#ccc}}\
         let mut scored: Vec<(i32, &NoteMeta)> = self
             .notes
             .iter()
-            .filter_map(|note| {
-                fuzzy_score(&query, &note.title.to_lowercase()).map(|score| (score, note))
-            })
+            .filter_map(|note| note_score(&query, note).map(|score| (score, note)))
             .collect();
         scored.sort_by_key(|(score, note)| (-*score, note.title.to_lowercase()));
         scored.into_iter().take(8).map(|(_, note)| note).collect()
@@ -4104,7 +4101,12 @@ hr{{border-color:#ccc}}\
             .filter(|note| {
                 note.links.iter().any(|link| {
                     let link = link.trim_end_matches(".md");
-                    link == stem || link == path
+                    link == stem
+                        || link == path
+                        || current
+                            .aliases
+                            .iter()
+                            .any(|alias| alias.to_lowercase() == link)
                 })
             })
             .collect()
@@ -4118,7 +4120,9 @@ hr{{border-color:#ccc}}\
         for link in &current.links {
             if let Some(note) = self.notes.iter().find(|n| {
                 let path = n.path.trim_end_matches(".md").to_lowercase();
-                path == *link || n.title.to_lowercase() == *link
+                path == *link
+                    || n.title.to_lowercase() == *link
+                    || n.aliases.iter().any(|alias| alias.to_lowercase() == *link)
             }) && !out.iter().any(|n: &&NoteMeta| n.path == note.path)
             {
                 out.push(note);
@@ -4710,6 +4714,16 @@ pub fn cli_target() -> Option<(PathBuf, String)> {
         return None;
     }
     Some((vault?, note))
+}
+
+fn note_score(query: &str, note: &NoteMeta) -> Option<i32> {
+    let mut best = fuzzy_score(query, &note.title.to_lowercase());
+    for alias in &note.aliases {
+        if let Some(score) = fuzzy_score(query, &alias.to_lowercase()) {
+            best = Some(best.map_or(score, |current| current.max(score)));
+        }
+    }
+    best
 }
 
 fn fuzzy_score(query: &str, text: &str) -> Option<i32> {
@@ -5732,6 +5746,19 @@ mod tests {
         let marks = inline_marks("a **bold** and `code`\n", 0, "#000000", "#00ff00");
         assert!(marks.iter().any(|mark| matches!(mark.mark, Mark::Bold)));
         assert!(marks.iter().any(|mark| matches!(mark.mark, Mark::Code)));
+    }
+
+    #[test]
+    fn notes_parse_aliases() {
+        let note = NoteMeta::from_text(
+            "Nota.md".into(),
+            "---\naliases: Inicio, Home\n---\n# Nota\n",
+            0,
+        );
+        assert_eq!(note.aliases, ["Inicio", "Home"]);
+        let mut state = demo_state();
+        state.notes.push(note);
+        assert_eq!(state.resolve("Inicio"), Some("Nota.md".into()));
     }
 
     #[test]
