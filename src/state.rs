@@ -4223,7 +4223,7 @@ hr{{border-color:#ccc}}\
     }
 
     pub fn request_embeds(&mut self) {
-        for (target, _) in wikilink::block_embeds(&self.editor.text) {
+        for (target, _) in wikilink::embeds(&self.editor.text) {
             let Some(path) = self.resolve(&target) else {
                 continue;
             };

@@ -42,7 +42,7 @@
 - [x] Bases preview: filterable notes table over the index.
 - [ ] Bases files with custom columns and list/gallery/board views.
 - [x] Block references (`[[Note#^id]]`) and block transclusion (`![[Note#^id]]`).
-- [ ] Note/heading embeds (`![[Note]]`, `![[Note#Heading]]`).
+- [x] Note/heading embeds (`![[Note]]`, `![[Note#Heading]]`).
 - [x] Aliases in frontmatter.
 - [ ] Backlinks with context and unlinked mentions.
 - [x] Global tag view with counts and click-to-search.

@@ -45,16 +45,12 @@ fn expand_embed_line(s: &State, line: &str) -> String {
         let full = &rest[at..at + 3 + end + 2];
         let inner = &after[..end];
         let target = inner.split('|').next().unwrap_or(inner);
-        let parsed = target.split_once('#').and_then(|(name, anchor)| {
-            anchor
-                .trim()
-                .starts_with('^')
-                .then_some((name.trim(), anchor.trim()))
-        });
+        let (name, anchor) = match target.split_once('#') {
+            Some((name, anchor)) => (name.trim(), Some(anchor.trim())),
+            None => (target.trim(), None),
+        };
         let mut replaced = false;
-        if let Some((name, anchor)) = parsed
-            && !wikilink::is_image(name)
-        {
+        if !wikilink::is_image(name) {
             let path = if name.is_empty() {
                 s.current.clone()
             } else {
@@ -66,14 +62,22 @@ fn expand_embed_line(s: &State, line: &str) -> String {
                 } else {
                     s.embeds.get(&path).map(String::as_str)
                 };
-                if let Some(text) = text
-                    && let Some(block) = wikilink::block_text(text, anchor)
-                    && !block.trim().is_empty()
-                {
-                    out.push_str("\n\n");
-                    out.push_str(block.trim());
-                    out.push_str("\n\n");
-                    replaced = true;
+                if let Some(text) = text {
+                    let body = match anchor {
+                        Some(anchor) if anchor.starts_with('^') => {
+                            wikilink::block_text(text, anchor)
+                        }
+                        Some(anchor) => wikilink::heading_text(text, anchor),
+                        None => Some(text.to_string()),
+                    };
+                    if let Some(body) = body
+                        && !body.trim().is_empty()
+                    {
+                        out.push_str("\n\n");
+                        out.push_str(body.trim());
+                        out.push_str("\n\n");
+                        replaced = true;
+                    }
                 }
             }
         }
@@ -206,6 +210,27 @@ pub fn render(s: &State, p: &Palette, dark: bool, source: &str, interactive_task
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expands_a_heading_and_note_transclusion() {
+        let mut s = crate::state::demo_state();
+        s.current = Some("Note.md".into());
+        s.notes.push(crate::vault::NoteMeta::from_text(
+            "Target.md".into(),
+            "# Target\n\nIntro\n\n## Part\n\nBody\n\n## Other\n\nEnd\n",
+            0,
+        ));
+        s.embeds.insert(
+            "Target.md".into(),
+            "# Target\n\nIntro\n\n## Part\n\nBody\n\n## Other\n\nEnd\n".into(),
+        );
+        let heading = expand_block_embeds(&s, "![[Target#Part]]\n");
+        assert!(heading.contains("Body"));
+        assert!(heading.contains("## Part"));
+        assert!(!heading.contains("End"));
+        let whole = expand_block_embeds(&s, "![[Target]]\n");
+        assert!(whole.contains("Intro") && whole.contains("End"));
+    }
 
     #[test]
     fn expands_a_block_transclusion() {

@@ -873,8 +873,8 @@ fn e2e_block_transclusion_loads_the_target_block() {
     let mut app = E2e::new(
         "transclude",
         &[
-            ("Target.md", "# Target\n\nHola mundo ^abc\n"),
-            ("Note.md", "![[Target#^abc]]\n"),
+            ("Target.md", "# Target\n\n## Part\n\nHola mundo ^abc\n"),
+            ("Note.md", "![[Target#^abc]]\n\n![[Target#Part]]\n"),
         ],
     );
     app.open_note("Note.md");

@@ -31,8 +31,8 @@ pub fn targets(src: &str) -> Vec<String> {
     out
 }
 
-/// Block embeds (`![[Note#^id]]`) in `src`, as (target, `^id`).
-pub fn block_embeds(src: &str) -> Vec<(String, String)> {
+/// Note, heading and block embeds (`![[Note]]`, `![[Note#Heading]]`, `![[Note#^id]]`).
+pub fn embeds(src: &str) -> Vec<(String, Option<String>)> {
     let mut out = Vec::new();
     let mut fence = false;
     for line in src.lines() {
@@ -51,17 +51,46 @@ pub fn block_embeds(src: &str) -> Vec<(String, String)> {
             let Some(end) = after.find("]]") else { break };
             let inner = &after[..end];
             let target = inner.split('|').next().unwrap_or(inner);
-            if let Some((name, anchor)) = target.split_once('#')
-                && anchor.trim().starts_with('^')
-                && !is_image(name)
-                && !name.trim().is_empty()
-            {
-                out.push((name.trim().to_string(), anchor.trim().to_string()));
+            let (name, anchor) = match target.split_once('#') {
+                Some((name, anchor)) => (name.trim(), Some(anchor.trim().to_string())),
+                None => (target.trim(), None),
+            };
+            if !is_image(name) && (!name.is_empty() || anchor.is_some()) {
+                out.push((name.to_string(), anchor));
             }
             from = start + 3 + end + 2;
         }
     }
     out
+}
+
+/// The section under `heading`, including the heading line, until the next heading of the same
+/// or a higher level.
+pub fn heading_text(text: &str, heading: &str) -> Option<String> {
+    let wanted = heading.trim().trim_start_matches('#').trim().to_lowercase();
+    if wanted.is_empty() {
+        return None;
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    let (start, level) = lines.iter().enumerate().find_map(|(index, line)| {
+        let trimmed = line.trim_start();
+        let hashes = trimmed.chars().take_while(|c| *c == '#').count();
+        if hashes == 0 || hashes > 6 || !trimmed[hashes..].starts_with(' ') {
+            return None;
+        }
+        let title = trimmed[hashes..].trim();
+        (title.to_lowercase() == wanted).then_some((index, hashes))
+    })?;
+    let mut end = lines.len();
+    for (index, line) in lines.iter().enumerate().skip(start + 1) {
+        let trimmed = line.trim_start();
+        let hashes = trimmed.chars().take_while(|c| *c == '#').count();
+        if hashes > 0 && hashes <= level && trimmed[hashes..].starts_with(' ') {
+            end = index;
+            break;
+        }
+    }
+    Some(lines[start..end].join("\n").trim().to_string())
 }
 
 /// The text of the block ending in `^id`, without the id marker.
@@ -558,6 +587,17 @@ mod tests {
         for target in ["Mi nota", "carpeta/Nota 2", "¿Qué?", "a%b"] {
             assert_eq!(decode(&encode(target)), target);
         }
+    }
+
+    #[test]
+    fn extracts_a_heading_section() {
+        let text = "# Uno\n\nA\n\n## Dos\n\nB\n\n## Tres\n\nC\n";
+        assert_eq!(heading_text(text, "Dos").as_deref(), Some("## Dos\n\nB"));
+        assert_eq!(
+            heading_text(text, "Uno").as_deref(),
+            Some("# Uno\n\nA\n\n## Dos\n\nB\n\n## Tres\n\nC")
+        );
+        assert!(heading_text(text, "Nope").is_none());
     }
 
     #[test]
