@@ -425,7 +425,7 @@ and inserts blank rows under soft wraps, keeping numbers aligned to source lines
 
 ## Status
 
-Kyanote is at **0.6.2**. The editor, vault, search, graph, export, board, and Linux packaging are usable;
+Kyanote is at **0.6.3**. The editor, vault, search, graph, export, board, and Linux packaging are usable;
 the board is still marked experimental and evolves quickly.
 
 The product plan, phases, and known trade-offs are in [`PLAN.md`](PLAN.md). Packaging details are

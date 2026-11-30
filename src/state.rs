@@ -5472,6 +5472,8 @@ hr{{border-color:#ccc}}\
                         self.board_future.clear();
                     }
                 }
+                // Opening a board with no file creates an empty document, so its path is real.
+                self.board_save();
             }
             Event::SplitLoaded { path, text } => {
                 if let Some(split) = &mut self.split
