@@ -1,6 +1,6 @@
 # Kyanote completion loop
 
-> **Release policy:** no version bump, push, tag, or GitHub release until the user says so.
+> **Release policy:** v0.6.0 is published. Bump, push, tag and release only when the user asks.
 > Work locally and keep this checklist current.
 
 ## P0 — Editor core
@@ -120,5 +120,8 @@
 - [x] Board duplicate remaps connector bindings; block refs open and jump to their block.
 - [x] Bases preview: filterable notes table.
 - [x] Block transclusion, block-ref jumps, and app id migrated to `com.kyanote.app`.
+- [x] Note and heading embeds; whole-note embeds skip frontmatter.
 - [x] Source-mode Live Preview toggle and tag rename across the vault.
+- [x] Automatic backups of notes, attachments and boards; bulk writes snapshot history.
+- [x] Graph filter and live board connectors.
 - [x] 139 tests passing; `fmt` and `clippy` clean.

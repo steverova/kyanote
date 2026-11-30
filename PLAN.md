@@ -23,8 +23,9 @@ Non-negotiable principles:
 
 ## 2. Current status
 
-**Version 0.5.0.** The core product is usable: vaults, editing, search, links, graph, export,
-settings, Linux packaging, and Windows builds. The board is experimental and changes quickly.
+**Version 0.6.0.** The core product is usable: vaults, editing, search, links, graph, export,
+settings, block transclusion, automatic backups, the board, Linux packaging, and Windows builds.
+The board is experimental and changes quickly.
 
 Shipped and exercised by tests:
 
