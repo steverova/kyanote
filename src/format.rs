@@ -17,7 +17,6 @@ pub enum Format {
     TaskList,
     Quote,
     InlineCode,
-    CodeBlock,
     Mermaid,
     Callout,
     Wikilink,
@@ -42,7 +41,6 @@ pub fn apply(editor: &mut TextEdit, format: Format) {
         Format::TaskList => toggle_prefix(editor, "- [ ] "),
         Format::Quote => toggle_prefix(editor, "> "),
         Format::InlineCode => wrap(editor, "`", "`"),
-        Format::CodeBlock => code_block(editor),
         Format::Mermaid => insert_block(editor, "```mermaid\nflowchart LR\n  A --> B\n```\n", 12),
         Format::Callout => insert_block(editor, "> [!note]\n> ", 13),
         Format::Wikilink => wikilink(editor),
@@ -303,22 +301,20 @@ fn insert_block(editor: &mut TextEdit, block: &str, caret: usize) {
     );
 }
 
-fn code_block(editor: &mut TextEdit) {
+/// Replace the selection with a fenced code block in `language`.
+pub fn insert_code_block(editor: &mut TextEdit, language: &str) {
     let (a, b) = editor.range();
     let selected = editor.text[a..b].to_string();
-    if selected.is_empty() {
-        let text = "```\n\n```".to_string();
-        replace(editor, (a, b), text, None, Some(a + 4));
+    let language = language.trim();
+    let opening = format!("```{language}\n");
+    let body = if selected.is_empty() {
+        String::new()
     } else {
-        let text = format!("```\n{selected}\n```");
-        replace(
-            editor,
-            (a, b),
-            text.clone(),
-            Some((a, a + text.len())),
-            None,
-        );
-    }
+        selected
+    };
+    let text = format!("{opening}{body}\n```");
+    let caret = a + opening.len() + body.len();
+    replace(editor, (a, b), text, None, Some(caret));
 }
 
 /// Replace the selection with `[label](url)`. An empty label uses the URL as the visible text.
@@ -546,6 +542,13 @@ mod tests {
         let mut editor = at("caption", 0, 7);
         insert_image(&mut editor, "Logo", "logo.png");
         assert_eq!(editor.text, "![Logo](logo.png)");
+    }
+
+    #[test]
+    fn code_block_uses_the_requested_language() {
+        let mut editor = at("let x = 1;", 0, 10);
+        insert_code_block(&mut editor, "rust");
+        assert_eq!(editor.text, "```rust\nlet x = 1;\n```");
     }
 
     #[test]

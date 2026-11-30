@@ -71,6 +71,59 @@ pub fn link(s: &State, p: &Palette) -> El {
     layer("link-dialog-layer", panel)
 }
 
+pub fn code(s: &State, p: &Palette) -> El {
+    let Some(dialog) = &s.code_dialog else {
+        return el();
+    };
+    let t = s.t();
+    let language = text_input(&dialog.language, TextStyle::new(15.0, 400.0).lh(21.0))
+        .key("code-language")
+        .autofocus()
+        .single_line()
+        .w_full()
+        .label(t.code_language)
+        .placeholder(t.code_language_placeholder, p.faint)
+        .color(p.text)
+        .caret(p.accent, p.accent.alpha(0.24))
+        .on_edit(|s: &mut State| &mut s.code_dialog.as_mut().expect("code dialog open").language)
+        .on_submit(|s: &mut State, tx: &mut Tx| s.submit_code(tx));
+
+    let panel = col()
+        .key("code-dialog")
+        .w(420.0)
+        .gap(10.0)
+        .padding(18.0)
+        .radius(12.0)
+        .fill(p.card)
+        .border(1.0, p.border)
+        .shadow(24.0, 50.0, rune::Color::BLACK.alpha(0.38))
+        .micro_dialog()
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(icon(&icons::CODE_BLOCK, 16.0, p.accent))
+                .child(
+                    text(t.insert_code_block)
+                        .font(type_::TITLE)
+                        .color(p.text)
+                        .grow(1.0),
+                ),
+        )
+        .child(field(t.code_language, language, p))
+        .child(dialog_buttons(
+            "code-cancel",
+            "code-insert",
+            p,
+            t,
+            |s: &mut State| s.code_dialog = None,
+            |s: &mut State, tx: &mut Tx| s.submit_code(tx),
+        ));
+
+    layer("code-dialog-layer", panel)
+}
+
 pub fn image(s: &State, p: &Palette) -> El {
     let Some(dialog) = &s.image_dialog else {
         return el();

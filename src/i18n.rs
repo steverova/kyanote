@@ -289,6 +289,11 @@ pub struct Strings {
     pub replace_placeholder: &'static str,
     pub previous: &'static str,
     pub next: &'static str,
+    pub insert_code_block: &'static str,
+    pub code_language: &'static str,
+    pub code_language_placeholder: &'static str,
+    pub match_case: &'static str,
+    pub whole_word: &'static str,
 }
 
 pub fn strings(lang: Lang) -> &'static Strings {
@@ -519,6 +524,11 @@ static ES: Strings = Strings {
     replace_placeholder: "Reemplazar con…",
     previous: "Anterior",
     next: "Siguiente",
+    insert_code_block: "Insertar bloque de código",
+    code_language: "Lenguaje",
+    code_language_placeholder: "rust, js, python…",
+    match_case: "Mayúsculas",
+    whole_word: "Palabra completa",
 };
 
 static EN: Strings = Strings {
@@ -742,6 +752,11 @@ static EN: Strings = Strings {
     replace_placeholder: "Replace with…",
     previous: "Previous",
     next: "Next",
+    insert_code_block: "Insert code block",
+    code_language: "Language",
+    code_language_placeholder: "rust, js, python…",
+    match_case: "Match case",
+    whole_word: "Whole word",
 };
 
 #[cfg(test)]

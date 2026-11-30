@@ -7,6 +7,39 @@ use crate::icons;
 use crate::state::State;
 use crate::theme::Palette;
 
+fn toggle_button(
+    key: &'static str,
+    label: &'static str,
+    help: &str,
+    on: bool,
+    p: &Palette,
+    f: impl Fn(&mut State) + 'static,
+) -> El {
+    let mut button = row()
+        .key(key)
+        .role("button")
+        .label(help)
+        .help(help)
+        .h(22.0)
+        .px(6.0)
+        .center()
+        .radius(4.0)
+        .on_press(move |s: &mut State| {
+            f(s);
+            s.find_changed();
+        });
+    button = if on {
+        button.fill(p.accent_soft)
+    } else {
+        button.hover(p.hover)
+    };
+    button.child(
+        text(label)
+            .font(type_::SECTION)
+            .color(if on { p.accent } else { p.muted }),
+    )
+}
+
 pub fn view(s: &State, p: &Palette) -> El {
     let Some(find) = &s.find else {
         return el();
@@ -64,6 +97,30 @@ pub fn view(s: &State, p: &Palette) -> El {
             |s: &mut State, _| s.find_step(1),
         ))
         .child(text(count).font(type_::SECTION).color(p.faint))
+        .child(toggle_button(
+            "find-case",
+            "Aa",
+            t.match_case,
+            find.case_sensitive,
+            p,
+            |s| {
+                if let Some(find) = &mut s.find {
+                    find.case_sensitive = !find.case_sensitive;
+                }
+            },
+        ))
+        .child(toggle_button(
+            "find-word",
+            "ab",
+            t.whole_word,
+            find.whole_word,
+            p,
+            |s| {
+                if let Some(find) = &mut s.find {
+                    find.whole_word = !find.whole_word;
+                }
+            },
+        ))
         .child(query)
         .child(
             row()

@@ -126,13 +126,12 @@ pub fn view(s: &State, p: &Palette) -> El {
             s,
             Format::InlineCode,
         ))
-        .child(tool(
+        .child(dialog_tool(
             "code-block",
             &icons::CODE_BLOCK,
             t.code_block,
             p,
-            s,
-            Format::CodeBlock,
+            |s: &mut State| s.open_code_dialog(),
         ))
         .child(tool(
             "mermaid",

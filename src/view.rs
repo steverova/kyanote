@@ -90,5 +90,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.image_dialog.is_some() {
         root = root.child(ui::insert_dialog::image(s, &p));
     }
+    if s.code_dialog.is_some() {
+        root = root.child(ui::insert_dialog::code(s, &p));
+    }
     root
 }

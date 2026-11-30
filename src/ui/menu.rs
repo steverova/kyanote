@@ -202,6 +202,17 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                     s.toggle_pin(&pth);
                 },
             ));
+            let pth = path.clone();
+            panel = panel.child(item(
+                "ctx-delete",
+                &icons::TRASH,
+                t.delete,
+                p,
+                true,
+                move |s, _| {
+                    s.request_delete(&pth);
+                },
+            ));
             panel = panel.child(separator(p, &mut separator_index));
             let pth = path.clone();
             panel = panel.child(item(

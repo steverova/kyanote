@@ -296,10 +296,7 @@ fn source(s: &State, p: &Palette) -> El {
         })
         .on_input_selection(|s: &mut State, _: &mut Tx| s.refresh_link_popup())
         .on_input_key(|s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx| s.link_key(ev, tx))
-        .on_submit(|s: &mut State, _: &mut Tx| {
-            s.editor.insert("\n");
-            s.on_text_changed();
-        });
+        .on_submit(|s: &mut State, tx: &mut Tx| s.newline(tx));
     if !wrap {
         field = field.nowrap();
     }

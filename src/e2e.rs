@@ -812,6 +812,50 @@ fn e2e_hybrid_undo_uses_the_document_history() {
 }
 
 #[test]
+fn e2e_code_block_modal_inserts_a_language() {
+    let mut app = E2e::new("code-modal", &[("Nota.md", "# Hola\n")]);
+    app.open_note("Nota.md");
+    app.source_mode();
+    app.click("code-block");
+    assert!(app.state().code_dialog.is_some());
+    app.type_text("rust");
+    app.click("code-insert");
+    assert!(
+        app.state().editor.text.contains("```rust\n\n```"),
+        "{:?}",
+        app.state().editor.text
+    );
+}
+
+#[test]
+fn e2e_deletes_a_folder_and_its_notes() {
+    let mut app = E2e::new(
+        "delete-folder",
+        &[("Carpeta/Nota.md", "# A\n"), ("Otra.md", "# B\n")],
+    );
+    app.state_mut().expanded.insert("Carpeta".into());
+    app.state_mut().rebuild_rows();
+    app.refresh();
+    app.right_click("row-Carpeta");
+    app.click("ctx-delete");
+    assert!(
+        app.state().confirm.is_some(),
+        "the delete confirmation opens"
+    );
+    app.click("delete-confirm");
+    assert!(
+        app.wait(|s| s
+            .notes
+            .iter()
+            .all(|note| !note.path.starts_with("Carpeta/"))),
+        "the folder notes leave the index: {:?}",
+        app.state().error
+    );
+    assert!(!app.dir().join("Carpeta").exists());
+    assert!(app.dir().join("Otra.md").exists());
+}
+
+#[test]
 fn e2e_daily_note_frontmatter_table_and_graph_are_reachable() {
     let mut app = E2e::new(
         "features",

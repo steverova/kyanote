@@ -1,69 +1,88 @@
-# Kyanote editor — implementation todo
+# Kyanote completion loop
 
-> **Release policy:** do not bump the version or publish a release while the loop is open.
-> Accumulate changes on `main`, decide the version from the finished changelog, and publish only
-> after the tests and the checklist below are complete.
+> **Release policy:** no version bump, push, tag, or GitHub release until the user says so.
+> Work locally and keep this checklist current.
 
-## P0 — One editing target for Source and Hybrid
+## P0 — Editor core
 
-- [x] Add `EditTarget` (`Source` / `HybridBlock`) to `State`.
-- [x] Add `active_edit`, `active_edit_mut`, `active_focus_key`, `active_changed` helpers.
-- [x] Route `apply_format` through the active target.
-- [x] Show the format toolbar in Source and Hybrid.
-- [x] Make toolbar pressed states read the active editor.
-- [x] Keep Hybrid block sync and focus on the right element after a toolbar action.
+- [x] Toolbar in Source and Hybrid, targeting the active block.
+- [x] Link and image insert modals.
+- [x] Images next to the note (insert, drop, paste).
+- [x] Inline tables in Hybrid.
+- [x] Obsidian-style table insertion and Tab navigation.
+- [x] Find/replace in the note.
+- [x] Live split preview beside Source.
+- [x] Unified undo/redo across Source and Hybrid.
+- [x] Per-block caret memory in Hybrid.
+- [x] Smart Enter for lists and blockquotes.
+- [x] Inline Markdown marks in Hybrid (bold, italic, strike, code, headings).
+- [ ] Code-block language picker and fence styling.
+- [ ] Find/replace options: match case and whole word.
+- [ ] Link autocomplete for Markdown links, broken-link check.
+- [ ] Image resize/caption/replace controls.
+- [ ] Session restore: scroll and caret per tab.
+- [ ] Tabs: drag to reorder and move into split panes.
+- [ ] External-change conflict banner.
+- [ ] True Live Preview (rendered text, raw only on the active line).
 
-## P1 — Insert link and image modals
+## P1 — Data trust
 
-- [x] Add `LinkDialog` state and UI with label + URL fields.
-- [x] Add `ImageDialog` state and UI with File / URL tabs, alt text, and file selection.
-- [x] Open dialogs from the toolbar and command palette.
-- [x] Insert into the active target, replacing the current selection.
-- [x] Validate empty URLs and keep the dialog open on error.
-- [x] Close on Escape and on backdrop click.
-- [x] Add ES/EN strings.
+- [ ] Trash/recycle bin with restore and empty.
+- [ ] Local version history / file recovery.
+- [ ] Automatic vault backups.
+- [ ] Conflict resolution when a file changes on disk.
+- [ ] Persistent index for large vaults.
+- [ ] Ignore folders (`.git`, `node_modules`, `target`).
+- [ ] Per-note error handling without failing the vault.
+- [ ] Full-vault import/export.
 
-## P2 — Attachments next to the note
+## P2 — Knowledge management
 
-- [x] Pass the note's parent folder through `Command::ImportFiles`.
-- [x] Copy dropped/pasted files into the note folder instead of `Adjuntos/`.
-- [x] Handle name collisions (`photo 2.png`).
-- [x] Keep existing in-vault files in place.
-- [x] Insert imported images through the active target.
-- [x] Add local image import for the image dialog.
-- [x] Paste clipboard images into the note folder.
+- [ ] Bases/database views over frontmatter (table, list, gallery, board).
+- [ ] Block references (`^id`) and block transclusion.
+- [ ] Note/heading embeds.
+- [ ] Aliases in frontmatter.
+- [ ] Backlinks with context and unlinked mentions.
+- [ ] Global tag pane with rename and counts.
+- [ ] Templates with variables and folder rules.
+- [ ] Weekly/monthly notes and calendar.
+- [ ] Graph filters and groups.
+- [ ] Editable callouts and custom callout types.
+- [ ] Footnotes and math/LaTeX.
+- [ ] Stable canvas format and embeds.
+- [ ] Comments (`%%...%%`).
 
-## P3 — Obsidian-like table insertion
+## P3 — Platform and distribution
 
-- [x] Insert a clean 2×2 table as its own block.
-- [x] Leave the caret in the first header cell.
-- [x] Separate the table from surrounding paragraphs with blank lines.
-- [x] Replace a selection correctly.
-- [x] Keep the cell-grid editor in sync.
-- [x] Tab / Shift+Tab move between cells; Tab from the last cell adds a row.
-- [ ] Next: inline table editing in Live Preview (not just the grid modal).
+- [ ] macOS `.app` bundle and notarization.
+- [ ] Auto-update.
+- [ ] Flatpak/deb/rpm packages.
+- [ ] `.md` file association and double-click open.
+- [ ] `kyanote://` protocol handler.
+- [ ] Real multi-window support.
+- [ ] Tray icon and quick capture.
+- [ ] Native menus.
+- [ ] Windows code signing.
+- [ ] Optional Git/WebDAV/S3 sync.
+- [ ] Obsidian/Notion import.
+- [ ] Static-site export.
+- [ ] Spellcheck.
 
-## P4 — Tests and docs
+## P4 — Quality
 
-- [x] Unit tests for link/image/table insertion.
-- [x] E2E: toolbar in Hybrid, link modal, image URL modal, local image import, table insertion.
-- [x] E2E: in-note find/replace.
-- [x] Update README feature notes.
-- [x] Regenerate README screenshots, including the new link/image modals.
-- [x] Run `cargo fmt`, `cargo test`, `cargo clippy --all-targets`.
+- [ ] Virtualize Hybrid blocks for huge notes.
+- [ ] Incremental highlighting and indexing.
+- [ ] Benchmarks for a 10k-note vault.
+- [ ] Golden screenshot tests per mode.
+- [ ] Accessibility audit and labels.
+- [ ] More UI languages.
+- [ ] Configurable keyboard shortcuts.
+- [ ] Slash menu.
+- [ ] Focus/typewriter/zen modes.
 
-## P5 — Editor pass 2
+## Current local, unpushed work
 
-- [x] In-note find/replace with match count, next/prev, replace one, replace all.
-- [x] Keep per-block Hybrid carets when switching blocks.
-- [x] Confirm Hybrid edits replace only the block range.
-- [ ] Add a language picker for fenced code blocks.
-- [x] Inline table editing in Live Preview.
-- [x] Split preview (Source + rendered pane) for real-time reading.
-- [x] Unified undo history between Source and Hybrid.
-
-## P6 — Requested for the next pass
-
-- [x] Inline table editing in Hybrid/Live Preview (replace the modal for tables).
-- [x] Split preview: Source + rendered pane of the current note.
-- [x] Unified undo/redo between Source and Hybrid.
+- [x] Recursive folder deletion and descendant tab cleanup.
+- [x] List continuation on Enter.
+- [x] Inline Hybrid marks + sans/line-height pass.
+- [x] 111 tests passing; `fmt` and `clippy` clean.

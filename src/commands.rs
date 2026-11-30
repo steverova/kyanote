@@ -446,7 +446,7 @@ impl State {
             CommandId::NumberedList => self.apply_format(Format::NumberedList, tx),
             CommandId::TaskList => self.apply_format(Format::TaskList, tx),
             CommandId::Quote => self.apply_format(Format::Quote, tx),
-            CommandId::CodeBlock => self.apply_format(Format::CodeBlock, tx),
+            CommandId::CodeBlock => self.open_code_dialog(),
             CommandId::Link => self.open_link_dialog(),
             CommandId::Image => self.open_image_dialog(),
             CommandId::Table => self.apply_format(Format::Table, tx),

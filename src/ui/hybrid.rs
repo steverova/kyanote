@@ -55,7 +55,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         if s.hybrid_active == Some(index) {
             let field = text_input(
                 &s.hybrid_edit,
-                TextStyle::new(14.5, 400.0).lh(23.0).family(Family::Mono),
+                TextStyle::new(15.5, 400.0).lh(24.5).family(Family::Sans),
             )
             .key("hybrid-editor")
             .w_full()
@@ -83,10 +83,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                     false
                 }
             })
-            .on_submit(|s: &mut State, _: &mut Tx| {
-                s.hybrid_edit.insert("\n");
-                s.hybrid_changed();
-            });
+            .on_submit(|s: &mut State, tx: &mut Tx| s.newline(tx));
             pane = pane.child(
                 col()
                     .key(format!("hybrid-edit-{index}"))

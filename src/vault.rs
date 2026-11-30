@@ -456,7 +456,7 @@ fn handle(
             }
             Err(err) => emit(events, wake, Event::Error(err)),
         },
-        Command::Delete { path } => match delete_note(root.as_deref(), &path) {
+        Command::Delete { path } => match delete_path(root.as_deref(), &path) {
             Ok(()) => emit(events, wake, Event::Deleted { path }),
             Err(err) => emit(events, wake, Event::Error(err)),
         },
@@ -974,13 +974,23 @@ fn rewrite_links(root: &Path, from: &str, to: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn delete_note(root: Option<&Path>, path: &str) -> Result<(), String> {
+fn delete_path(root: Option<&Path>, path: &str) -> Result<(), String> {
     let root = root.ok_or_else(|| "No hay un vault abierto".to_string())?;
     if path.split('/').any(|part| part == ".." || part.is_empty()) {
-        return Err("Ruta de nota inválida".into());
+        return Err("Ruta inválida".into());
     }
     let full = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
-    fs::remove_file(&full).map_err(|err| format!("No se pudo eliminar {}: {err}", full.display()))
+    let meta = fs::symlink_metadata(&full)
+        .map_err(|err| format!("No se pudo leer {}: {err}", full.display()))?;
+    if meta.file_type().is_symlink() || meta.is_file() {
+        fs::remove_file(&full)
+            .map_err(|err| format!("No se pudo eliminar {}: {err}", full.display()))
+    } else if meta.is_dir() {
+        fs::remove_dir_all(&full)
+            .map_err(|err| format!("No se pudo eliminar {}: {err}", full.display()))
+    } else {
+        Err(format!("No se puede eliminar {}", full.display()))
+    }
 }
 
 fn sanitize(name: &str) -> String {

@@ -73,12 +73,19 @@ pub struct ImageDialog {
     pub alt: TextEdit,
 }
 
+pub struct CodeDialog {
+    pub target: EditTarget,
+    pub language: TextEdit,
+}
+
 pub struct FindState {
     pub query: TextEdit,
     pub replacement: TextEdit,
     pub matches: Vec<(usize, usize)>,
     pub current: usize,
     pub show_replace: bool,
+    pub case_sensitive: bool,
+    pub whole_word: bool,
 }
 
 struct PendingImage {
@@ -373,6 +380,7 @@ pub struct State {
     pub frontmatter_editor: Option<TextEdit>,
     pub link_dialog: Option<LinkDialog>,
     pub image_dialog: Option<ImageDialog>,
+    pub code_dialog: Option<CodeDialog>,
     pub find: Option<FindState>,
     pending_image: Option<PendingImage>,
     pub hybrid_active: Option<usize>,
@@ -571,6 +579,7 @@ pub fn init() -> State {
         frontmatter_range: None,
         link_dialog: None,
         image_dialog: None,
+        code_dialog: None,
         find: None,
         pending_image: None,
         hybrid_active: None,
@@ -765,10 +774,11 @@ pub fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.link_dialog.is_some() || s.image_dialog.is_some() {
+    if s.link_dialog.is_some() || s.image_dialog.is_some() || s.code_dialog.is_some() {
         if ev.key == Key::Escape {
             s.link_dialog = None;
             s.image_dialog = None;
+            s.code_dialog = None;
             return true;
         }
         return false;
@@ -2737,6 +2747,7 @@ hr{{border-color:#ccc}}\
             .min(edit.text.len());
         edit.set_caret(caret);
         self.hybrid_edit = edit;
+        self.style_hybrid();
         self.hybrid_range = (range.start, range.end);
         self.hybrid_active = Some(index);
         tx.focus("hybrid-editor", false);
@@ -2753,6 +2764,7 @@ hr{{border-color:#ccc}}\
             editor.insert(&text);
         });
         self.hybrid_range = (start, start + text.len());
+        self.style_hybrid();
         self.on_text_changed();
     }
 
@@ -2762,6 +2774,12 @@ hr{{border-color:#ccc}}\
                 .insert(active, self.hybrid_edit.range().0);
         }
         self.hybrid_active = None;
+    }
+
+    /// Style inline Markdown inside the active block so it reads closer to Live Preview.
+    fn style_hybrid(&mut self) {
+        let marks = inline_marks(&self.hybrid_edit.text);
+        self.hybrid_edit.set_marks(marks);
     }
 
     pub fn open_table_editor(&mut self, range: std::ops::Range<usize>) {
@@ -3261,7 +3279,43 @@ hr{{border-color:#ccc}}\
         let mut edit = rich_editor(text);
         edit.set_caret(caret);
         self.hybrid_edit = edit;
+        self.style_hybrid();
         self.hybrid_range = (base + range.start, base + range.end);
+    }
+
+    /// Enter in Source/Hybrid, with Markdown list continuation like Obsidian.
+    pub fn newline(&mut self, tx: &mut Tx) {
+        let Some(target) = self.edit_target() else {
+            return;
+        };
+        let editor = match target {
+            EditTarget::Source => &mut self.editor,
+            EditTarget::HybridBlock(_) => &mut self.hybrid_edit,
+        };
+        let caret = editor.range().0;
+        let text = editor.text.clone();
+        let line_start = text[..caret].rfind('\n').map(|at| at + 1).unwrap_or(0);
+        let before = &text[line_start..caret];
+        let indent_len = before.len() - before.trim_start().len();
+        let indent = &before[..indent_len];
+        let rest = before.trim_start();
+        let line_end = text[caret..]
+            .find('\n')
+            .map(|at| caret + at)
+            .unwrap_or(text.len());
+        let after = &text[caret..line_end];
+        if let Some((marker, empty)) = continuation(rest) {
+            if empty && after.trim().is_empty() {
+                editor.set_selection(line_start, caret);
+                editor.insert("");
+            } else {
+                editor.insert(&format!("\n{indent}{marker}"));
+            }
+        } else {
+            editor.insert("\n");
+        }
+        self.target_changed(target);
+        tx.focus(Self::target_focus_key(target), false);
     }
 
     pub fn open_link_dialog(&mut self) {
@@ -3295,6 +3349,28 @@ hr{{border-color:#ccc}}\
         });
     }
 
+    pub fn open_code_dialog(&mut self) {
+        let Some(target) = self.edit_target() else {
+            return;
+        };
+        self.code_dialog = Some(CodeDialog {
+            target,
+            language: TextEdit::new(""),
+        });
+    }
+
+    pub fn submit_code(&mut self, tx: &mut Tx) {
+        let Some(dialog) = self.code_dialog.take() else {
+            return;
+        };
+        let language = dialog.language.text.trim().to_string();
+        if let Some(edit) = self.active_edit_for(dialog.target) {
+            crate::format::insert_code_block(edit, &language);
+        }
+        self.target_changed(dialog.target);
+        tx.focus(Self::target_focus_key(dialog.target), false);
+    }
+
     pub fn open_find(&mut self, tx: &mut Tx) {
         if self.current.is_none() {
             return;
@@ -3309,6 +3385,8 @@ hr{{border-color:#ccc}}\
                 matches: Vec::new(),
                 current: 0,
                 show_replace: false,
+                case_sensitive: false,
+                whole_word: false,
             });
         }
         tx.focus_when_shown("find-query", false);
@@ -3319,12 +3397,18 @@ hr{{border-color:#ccc}}\
     }
 
     pub fn find_changed(&mut self) {
-        let query = self
+        let (query, case_sensitive, whole_word) = self
             .find
             .as_ref()
-            .map(|find| find.query.text.clone())
+            .map(|find| {
+                (
+                    find.query.text.clone(),
+                    find.case_sensitive,
+                    find.whole_word,
+                )
+            })
             .unwrap_or_default();
-        let matches = find_matches(&self.editor.text, &query);
+        let matches = find_matches(&self.editor.text, &query, case_sensitive, whole_word);
         if let Some(find) = &mut self.find {
             find.matches = matches;
             find.current = 0;
@@ -4129,17 +4213,21 @@ hr{{border-color:#ccc}}\
                 self.menu = None;
             }
             Event::Deleted { path } => {
-                self.notes.retain(|n| n.path != path);
-                let was_active = self.current.as_deref() == Some(path.as_str());
+                let inside = |candidate: &str| {
+                    candidate == path || candidate.starts_with(&format!("{path}/"))
+                };
+                self.notes.retain(|n| !inside(&n.path));
+                let was_active = self.current.as_deref().is_some_and(inside);
                 let active_path = self.tabs.get(self.active_tab).cloned();
-                self.pinned
-                    .retain(|pin| pin != &path && !pin.starts_with(&format!("{path}/")));
-                self.icon_colors
-                    .retain(|key, _| key != &path && !key.starts_with(&format!("{path}/")));
+                self.pinned.retain(|pin| !inside(pin));
+                self.icon_colors.retain(|key, _| !inside(key));
                 self.save_pins();
                 self.save_icon_colors();
-                self.tabs.retain(|tab| tab != &path);
-                self.parked.remove(&path);
+                self.tabs.retain(|tab| !inside(tab));
+                self.parked.retain(|key, _| !inside(key));
+                if self.split.as_ref().is_some_and(|split| inside(&split.path)) {
+                    self.split = None;
+                }
                 self.confirm = None;
                 if self.tabs.is_empty() {
                     self.active_tab = 0;
@@ -4470,6 +4558,7 @@ pub fn scenes() -> &'static [Scene] {
         ("no-panel-en", no_panel_en_scene),
         ("hybrid", hybrid_scene),
         ("hybrid-en", hybrid_en_scene),
+        ("hybrid-active-en", hybrid_active_en_scene),
         ("table", table_scene),
         ("table-en", table_en_scene),
         ("link-dialog-en", link_dialog_en_scene),
@@ -4599,6 +4688,23 @@ fn hybrid_en_scene(s: &mut State) {
     s.mode = Mode::Hybrid;
 }
 
+fn hybrid_active_en_scene(s: &mut State) {
+    demo_en(s);
+    s.mode = Mode::Hybrid;
+    let front = crate::frontmatter::parse(&s.editor.text);
+    let base = front.as_ref().map(|front| front.range.end).unwrap_or(0);
+    let ranges = crate::blocks::ranges(&s.editor.text[base..]);
+    if let Some(range) = ranges.get(2) {
+        let text = s.editor.text[base + range.start..base + range.end].to_string();
+        let mut edit = rich_editor(text);
+        edit.set_caret(0);
+        s.hybrid_edit = edit;
+        s.style_hybrid();
+        s.hybrid_range = (base + range.start, base + range.end);
+        s.hybrid_active = Some(2);
+    }
+}
+
 fn open_demo_table(s: &mut State) {
     if let Some(range) = crate::blocks::ranges(&s.editor.text)
         .into_iter()
@@ -4640,6 +4746,8 @@ fn find_en_scene(s: &mut State) {
         matches: Vec::new(),
         current: 0,
         show_replace: true,
+        case_sensitive: false,
+        whole_word: false,
     });
     s.find_changed();
 }
@@ -4939,19 +5047,177 @@ fn demo_with(s: &mut State, notes: &[(&str, &str); 4]) {
     s.highlight_editor();
 }
 
-fn find_matches(text: &str, query: &str) -> Vec<(usize, usize)> {
+fn inline_marks(text: &str) -> Vec<MarkRange> {
+    let mut out = Vec::new();
+    let mut fence = false;
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\n', '\r']);
+        let trimmed = body.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            fence = !fence;
+            offset += line.len();
+            continue;
+        }
+        if !fence {
+            let hashes = body.chars().take_while(|c| *c == '#').count();
+            if hashes > 0 && hashes <= 6 && body[hashes..].starts_with(' ') {
+                out.push(MarkRange::new(offset..offset + body.len(), Mark::Bold));
+            }
+            inline_spans(body, offset, &mut out);
+        }
+        offset += line.len();
+    }
+    out
+}
+
+fn inline_spans(line: &str, base: usize, out: &mut Vec<MarkRange>) {
+    let mut i = 0;
+    while i < line.len() {
+        let rest = &line[i..];
+        if let Some(after) = rest.strip_prefix("**")
+            && let Some(end) = after.find("**")
+        {
+            let start = i + 2;
+            let finish = start + end;
+            if finish > start {
+                out.push(MarkRange::new(base + start..base + finish, Mark::Bold));
+            }
+            i = finish + 2;
+            continue;
+        }
+        if let Some(after) = rest.strip_prefix("~~")
+            && let Some(end) = after.find("~~")
+        {
+            let start = i + 2;
+            let finish = start + end;
+            if finish > start {
+                out.push(MarkRange::new(base + start..base + finish, Mark::Strike));
+            }
+            i = finish + 2;
+            continue;
+        }
+        if let Some(after) = rest.strip_prefix('`')
+            && let Some(end) = after.find('`')
+        {
+            let start = i + 1;
+            let finish = start + end;
+            if finish > start {
+                out.push(MarkRange::new(base + start..base + finish, Mark::Code));
+            }
+            i = finish + 1;
+            continue;
+        }
+        if rest.starts_with('*')
+            && !rest.starts_with("**")
+            && let Some(end) = rest[1..].find('*')
+        {
+            let start = i + 1;
+            let finish = start + end;
+            if finish > start {
+                out.push(MarkRange::new(base + start..base + finish, Mark::Italic));
+            }
+            i = finish + 1;
+            continue;
+        }
+        i += rest.chars().next().map(char::len_utf8).unwrap_or(1);
+    }
+}
+
+fn continuation(line: &str) -> Option<(String, bool)> {
+    let trimmed = line.trim_start();
+    let (marker, content) = if let Some(rest) = trimmed.strip_prefix("- [ ] ") {
+        ("- [ ] ", rest)
+    } else if let Some(rest) = trimmed.strip_prefix("- [x] ") {
+        ("- [ ] ", rest)
+    } else if let Some(rest) = trimmed.strip_prefix("- [X] ") {
+        ("- [ ] ", rest)
+    } else if let Some(rest) = trimmed.strip_prefix("- ") {
+        ("- ", rest)
+    } else if let Some(rest) = trimmed.strip_prefix("* ") {
+        ("* ", rest)
+    } else if let Some(rest) = trimmed.strip_prefix("+ ") {
+        ("+ ", rest)
+    } else if let Some(rest) = trimmed.strip_prefix("> ") {
+        ("> ", rest)
+    } else {
+        let digits = trimmed.chars().take_while(|c| c.is_ascii_digit()).count();
+        if digits > 0
+            && trimmed[digits..].starts_with(". ")
+            && let Ok(number) = trimmed[..digits].parse::<u32>()
+        {
+            let marker = format!("{}. ", number + 1);
+            return Some((marker, trimmed[digits + 2..].trim().is_empty()));
+        }
+        return None;
+    };
+    Some((marker.to_string(), content.trim().is_empty()))
+}
+
+fn find_matches(
+    text: &str,
+    query: &str,
+    case_sensitive: bool,
+    whole_word: bool,
+) -> Vec<(usize, usize)> {
     if query.is_empty() {
         return Vec::new();
     }
     let mut matches = Vec::new();
-    let mut from = 0;
-    while let Some(at) = text[from..].find(query) {
-        let start = from + at;
-        let end = start + query.len();
-        matches.push((start, end));
-        from = end.max(start + 1);
+    if case_sensitive {
+        let mut from = 0;
+        while let Some(at) = text[from..].find(query) {
+            let start = from + at;
+            let end = start + query.len();
+            if !whole_word || word_bounds(text, start, end) {
+                matches.push((start, end));
+            }
+            from = end.max(start + 1);
+        }
+    } else {
+        let mut from = 0;
+        while let Some((start, end)) = find_ci(text, query, from) {
+            if !whole_word || word_bounds(text, start, end) {
+                matches.push((start, end));
+            }
+            from = end.max(start + 1);
+        }
     }
     matches
+}
+
+fn find_ci(text: &str, query: &str, from: usize) -> Option<(usize, usize)> {
+    let query = query.to_lowercase();
+    let mut start = from;
+    while start <= text.len() {
+        let rest = &text[start..];
+        let mut chars = rest.char_indices();
+        let mut matched = String::new();
+        let mut end = start;
+        for wanted in query.chars() {
+            let (offset, ch) = chars.next()?;
+            let mut lowered = ch.to_lowercase();
+            let found = lowered.next()?;
+            if found != wanted {
+                break;
+            }
+            end = start + offset + ch.len_utf8();
+            matched.push(found);
+        }
+        if matched.chars().count() == query.chars().count() {
+            return Some((start, end));
+        }
+        let step = rest.chars().next().map(char::len_utf8)?;
+        start += step;
+    }
+    None
+}
+
+fn word_bounds(text: &str, start: usize, end: usize) -> bool {
+    let before = text[..start].chars().next_back();
+    let after = text[end..].chars().next();
+    !before.is_some_and(|ch| ch.is_alphanumeric() || ch == '_')
+        && !after.is_some_and(|ch| ch.is_alphanumeric() || ch == '_')
 }
 
 fn percent_decode(src: &str) -> String {
@@ -5087,6 +5353,24 @@ mod tests {
         assert_eq!(s.editor_size, 14.0, "a trackpad gesture steps once");
         s.zoom_by_wheel(-24.0, true);
         assert_eq!(s.editor_size, 15.0, "the other direction steps back");
+    }
+
+    #[test]
+    fn markdown_enter_continues_lists() {
+        assert_eq!(continuation("- item"), Some(("- ".into(), false)));
+        assert_eq!(continuation("- "), Some(("- ".into(), true)));
+        assert_eq!(continuation("  * item"), Some(("* ".into(), false)));
+        assert_eq!(continuation("- [x] done"), Some(("- [ ] ".into(), false)));
+        assert_eq!(continuation("3. item"), Some(("4. ".into(), false)));
+        assert_eq!(continuation("> quote"), Some(("> ".into(), false)));
+        assert_eq!(continuation("plain"), None);
+    }
+
+    #[test]
+    fn inline_marks_find_bold_and_code() {
+        let marks = inline_marks("a **bold** and `code`\n");
+        assert!(marks.iter().any(|mark| matches!(mark.mark, Mark::Bold)));
+        assert!(marks.iter().any(|mark| matches!(mark.mark, Mark::Code)));
     }
 
     #[test]
