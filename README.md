@@ -153,6 +153,8 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
   preview to copy it.
 - **Interactive task lists** in preview: ticking `- [ ]` updates the Markdown.
 - **Code blocks** with a language picker when inserting and a copy button in preview.
+- **Editor context menu** in Source and Hybrid: Cut, Copy, Paste and Select all. Preview
+  selections also offer Copy.
 - **Properties/frontmatter:** a field panel and a YAML editor.
 - **JSON formatter** (`⌘⇧J` / `Ctrl+Shift+J`) for the note or the selection.
 - **Micro-animations** with Rune springs: hover states, sliding switches, menus, dialogs, and
@@ -183,6 +185,9 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
 - **Split preview:** keep another note open beside the current one while you write.
 - **Board (experimental):** an Excalidraw-style canvas with cards, text, rectangles, diamonds,
   ellipses, lines, arrows, free drawing, panning, zooming, colors, opacity, and selection handles.
+  The grid is infinite (it redraws around any pan), arrows snap to four anchors per shape and
+  follow it when it moves, and a palette button opens stroke/background/width/style defaults that
+  new shapes inherit.
   Enable it in Settings.
 
 ### Appearance and platform

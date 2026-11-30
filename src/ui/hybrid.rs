@@ -5,7 +5,7 @@ use rune::tok::type_;
 use rune::{El, Family, ScrollSpec, TextStyle, Tx, col, el, row, text, text_input};
 
 use crate::blocks;
-use crate::state::{Mode, State};
+use crate::state::{MenuTarget, Mode, State};
 use crate::theme::Palette;
 
 pub fn view(s: &State, p: &Palette, dark: bool) -> El {
@@ -65,6 +65,9 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
             .caret(p.accent, p.accent.alpha(0.24))
             .on_edit(|s: &mut State| &mut s.hybrid_edit)
             .on_input_change(|s: &mut State, _: &mut Tx| s.hybrid_changed())
+            .on_secondary_press(|s: &mut State, press, _: &mut Tx| {
+                s.open_menu(press.x, press.y, MenuTarget::Editor);
+            })
             .on_input_paste(|s: &mut State, content, _: &mut Tx| {
                 content
                     .image()

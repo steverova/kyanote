@@ -828,6 +828,37 @@ fn e2e_code_block_modal_inserts_a_language() {
 }
 
 #[test]
+fn e2e_board_properties_button_and_defaults() {
+    let mut app = E2e::new("board-props", &[("Nota.md", "# Hola\n")]);
+    app.open_note("Nota.md");
+    app.state_mut().board_enabled = true;
+    app.state_mut().board_open = true;
+    app.refresh();
+    app.click("board-properties-toggle");
+    assert!(app.state().board_props_open);
+    assert!(app.rt().find("board-properties").is_some());
+    app.state_mut().set_board_stroke_width(4.0);
+    app.state_mut().set_board_stroke_style(1);
+    assert_eq!(app.state().board_width, 4.0);
+    assert_eq!(app.state().board_style, 1);
+}
+
+#[test]
+fn e2e_editor_context_menu_selects_all() {
+    let mut app = E2e::new("editor-menu", &[("Nota.md", "# Hola\n\nCuerpo\n")]);
+    app.open_note("Nota.md");
+    app.source_mode();
+    app.right_click("editor");
+    assert!(matches!(
+        app.state().menu.as_ref().map(|m| &m.target),
+        Some(MenuTarget::Editor)
+    ));
+    app.click("ctx-editor-select-all");
+    let (a, b) = app.state().editor.range();
+    assert_eq!((a, b), (0, app.state().editor.text.len()));
+}
+
+#[test]
 fn e2e_global_tag_view_filters_the_vault() {
     let mut app = E2e::new(
         "tags-view",

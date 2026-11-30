@@ -295,6 +295,11 @@ pub struct BoardCard {
     pub end_head: Option<u8>,
     #[serde(default)]
     pub locked: bool,
+    /// Connected shape id and anchor side (0 top, 1 right, 2 bottom, 3 left).
+    #[serde(default)]
+    pub start_bind: Option<(u64, u8)>,
+    #[serde(default)]
+    pub end_bind: Option<(u64, u8)>,
 }
 
 pub struct SplitPreview {
@@ -319,6 +324,7 @@ pub enum MenuTarget {
     Sidebar,
     Actions,
     Selection(String),
+    Editor,
 }
 
 pub struct ContextMenu {
@@ -415,6 +421,12 @@ pub struct State {
     pub board_tool: BoardTool,
     pub board_color: usize,
     pub board_fill: Option<usize>,
+    pub board_width: f32,
+    pub board_style: u8,
+    pub board_round: bool,
+    pub board_start_head: u8,
+    pub board_end_head: u8,
+    pub board_props_open: bool,
     pub board_pan: [f32; 2],
     pub board_pan_start: Option<[f32; 2]>,
     pub board_zoom: f32,
@@ -638,6 +650,8 @@ pub fn init() -> State {
                 start_head: None,
                 end_head: None,
                 locked: false,
+                start_bind: None,
+                end_bind: None,
             },
             BoardCard {
                 id: 2,
@@ -659,6 +673,8 @@ pub fn init() -> State {
                 start_head: None,
                 end_head: None,
                 locked: false,
+                start_bind: None,
+                end_bind: None,
             },
         ],
         board_drag: Vec::new(),
@@ -668,6 +684,12 @@ pub fn init() -> State {
         board_tool: BoardTool::Select,
         board_color: 0,
         board_fill: Some(0),
+        board_width: 2.0,
+        board_style: 0,
+        board_round: true,
+        board_start_head: 0,
+        board_end_head: 1,
+        board_props_open: false,
         board_pan: [0.0, 0.0],
         board_pan_start: None,
         board_zoom: 1.0,
@@ -1475,6 +1497,7 @@ impl State {
         if self.demo {
             return;
         }
+        self.board_update_bindings();
         let Some(path) = self.board_path() else {
             return;
         };
@@ -1545,6 +1568,9 @@ impl State {
             draft.h = -draft.h;
         }
         draft.fill = self.board_fill;
+        draft.stroke = self.board_width;
+        draft.stroke_style = self.board_style;
+        draft.round = self.board_round;
         draft.id = self.next_board_id();
         self.board_snapshot();
         self.board_cards.push(draft);
@@ -1567,17 +1593,19 @@ impl State {
             kind: BoardKind::Text,
             color: self.board_color,
             fill: None,
-            stroke: 2.0,
+            stroke: self.board_width,
             opacity: 1.0,
             label: String::new(),
             points: Vec::new(),
             text_size: 18.0,
-            stroke_style: 0,
-            round: true,
+            stroke_style: self.board_style,
+            round: self.board_round,
             align: 0,
             start_head: None,
             end_head: None,
             locked: false,
+            start_bind: None,
+            end_bind: None,
         });
         let index = self.board_cards.len() - 1;
         self.board_select_only(index);
@@ -1633,6 +1661,41 @@ impl State {
             }
         }
         indices
+    }
+
+    pub fn board_properties_card(&self) -> BoardCard {
+        if let Some(index) = self.board_selected
+            && let Some(card) = self.board_cards.get(index)
+        {
+            return card.clone();
+        }
+        BoardCard {
+            id: 0,
+            x: 0.0,
+            y: 0.0,
+            w: 160.0,
+            h: 100.0,
+            kind: BoardKind::Rect,
+            color: self.board_color,
+            fill: self.board_fill,
+            stroke: self.board_width,
+            opacity: 1.0,
+            label: String::new(),
+            points: Vec::new(),
+            text_size: 18.0,
+            stroke_style: self.board_style,
+            round: self.board_round,
+            align: 0,
+            start_head: Some(self.board_start_head),
+            end_head: Some(self.board_end_head),
+            locked: false,
+            start_bind: None,
+            end_bind: None,
+        }
+    }
+
+    pub fn toggle_board_properties(&mut self) {
+        self.board_props_open = !self.board_props_open;
     }
 
     pub fn board_is_selected(&self, index: usize) -> bool {
@@ -1718,6 +1781,7 @@ impl State {
     }
 
     pub fn set_board_stroke_style(&mut self, style: u8) {
+        self.board_style = style;
         let indices = self.board_selection_indices();
         if indices.is_empty() {
             return;
@@ -1732,6 +1796,7 @@ impl State {
     }
 
     pub fn set_board_round(&mut self, round: bool) {
+        self.board_round = round;
         let indices = self.board_selection_indices();
         if indices.is_empty() {
             return;
@@ -1746,6 +1811,7 @@ impl State {
     }
 
     pub fn set_board_start_head(&mut self, head: u8) {
+        self.board_start_head = head;
         let indices = self.board_selection_indices();
         if indices.is_empty() {
             return;
@@ -1760,6 +1826,7 @@ impl State {
     }
 
     pub fn set_board_end_head(&mut self, head: u8) {
+        self.board_end_head = head;
         let indices = self.board_selection_indices();
         if indices.is_empty() {
             return;
@@ -1843,6 +1910,11 @@ impl State {
         };
         if which >= card.points.len() {
             return;
+        }
+        if which == 0 {
+            card.start_bind = None;
+        } else if which == 1 {
+            card.end_bind = None;
         }
         let w = card.w.max(1.0);
         let h = card.h.max(1.0);
@@ -1953,6 +2025,20 @@ impl State {
         if points.len() < 2 {
             return;
         }
+        let start_bind = if matches!(kind, BoardKind::Line | BoardKind::Arrow) {
+            self.board_bind_endpoint(points[0][0], points[0][1], None)
+        } else {
+            None
+        };
+        let end_bind = if matches!(kind, BoardKind::Line | BoardKind::Arrow) {
+            self.board_bind_endpoint(points[1][0], points[1][1], None)
+        } else {
+            None
+        };
+        let (start_bind, end_bind) = match (start_bind, end_bind) {
+            (Some(start), Some(end)) if start.0 != end.0 => (Some(start), Some(end)),
+            _ => (None, None),
+        };
         let mut min_x = f32::INFINITY;
         let mut min_y = f32::INFINITY;
         let mut max_x = f32::NEG_INFINITY;
@@ -1988,23 +2074,109 @@ impl State {
             kind,
             color: self.board_color,
             fill: None,
-            stroke: 2.0,
+            stroke: self.board_width,
             opacity: 1.0,
             label: String::new(),
             points: normalized,
             text_size: 18.0,
-            stroke_style: 0,
-            round: true,
+            stroke_style: self.board_style,
+            round: self.board_round,
             align: 0,
-            start_head: None,
-            end_head: None,
+            start_head: matches!(kind, BoardKind::Line | BoardKind::Arrow)
+                .then_some(self.board_start_head),
+            end_head: matches!(kind, BoardKind::Line | BoardKind::Arrow)
+                .then_some(self.board_end_head),
             locked: false,
+            start_bind,
+            end_bind,
         });
         self.board_select_only(self.board_cards.len() - 1);
         if !self.board_tool_lock {
             self.board_tool = BoardTool::Select;
         }
         self.board_save();
+    }
+
+    pub fn board_anchor(card: &BoardCard, side: u8) -> [f32; 2] {
+        let cx = card.x + card.w / 2.0;
+        let cy = card.y + card.h / 2.0;
+        match side {
+            0 => [cx, card.y],
+            1 => [card.x + card.w, cy],
+            2 => [cx, card.y + card.h],
+            _ => [card.x, cy],
+        }
+    }
+
+    fn board_bind_endpoint(&self, x: f32, y: f32, exclude: Option<u64>) -> Option<(u64, u8)> {
+        let mut best: Option<(f32, u64, u8)> = None;
+        for card in &self.board_cards {
+            if !matches!(
+                card.kind,
+                BoardKind::Card | BoardKind::Rect | BoardKind::Ellipse | BoardKind::Diamond
+            ) || exclude == Some(card.id)
+            {
+                continue;
+            }
+            for side in 0..4 {
+                let [ax, ay] = Self::board_anchor(card, side);
+                let distance = ((ax - x).powi(2) + (ay - y).powi(2)).sqrt();
+                let inside =
+                    x >= card.x && x <= card.x + card.w && y >= card.y && y <= card.y + card.h;
+                let score = if inside { distance - 1_000.0 } else { distance };
+                if score <= 28.0 && best.is_none_or(|(current, _, _)| score < current) {
+                    best = Some((score, card.id, side));
+                }
+            }
+        }
+        best.map(|(_, id, side)| (id, side))
+    }
+
+    /// Recompute every bound line from its shape anchors.
+    pub fn board_update_bindings(&mut self) {
+        let mut updates = Vec::new();
+        let mut unbind = Vec::new();
+        for (index, card) in self.board_cards.iter().enumerate() {
+            if !matches!(card.kind, BoardKind::Line | BoardKind::Arrow) {
+                continue;
+            }
+            let (Some((start_id, start_side)), Some((end_id, end_side))) =
+                (card.start_bind, card.end_bind)
+            else {
+                continue;
+            };
+            let Some(start) = self.board_cards.iter().find(|other| other.id == start_id) else {
+                unbind.push(index);
+                continue;
+            };
+            let Some(end) = self.board_cards.iter().find(|other| other.id == end_id) else {
+                unbind.push(index);
+                continue;
+            };
+            let from = Self::board_anchor(start, start_side);
+            let to = Self::board_anchor(end, end_side);
+            let pad = 8.0;
+            let x = from[0].min(to[0]) - pad;
+            let y = from[1].min(to[1]) - pad;
+            let w = (from[0] - to[0]).abs() + pad * 2.0;
+            let h = (from[1] - to[1]).abs() + pad * 2.0;
+            updates.push((index, x, y, w.max(1.0), h.max(1.0)));
+        }
+        for (index, x, y, w, h) in updates {
+            if let Some(card) = self.board_cards.get_mut(index) {
+                card.x = x;
+                card.y = y;
+                card.w = w;
+                card.h = h;
+                card.points = vec![[0.0, 0.0], [1.0, 1.0]];
+            }
+        }
+        for index in unbind {
+            if let Some(card) = self.board_cards.get_mut(index) {
+                card.start_bind = None;
+                card.end_bind = None;
+            }
+        }
     }
 
     pub fn delete_board_selected(&mut self) {
@@ -2073,6 +2245,7 @@ impl State {
     }
 
     pub fn set_board_stroke_width(&mut self, width: f32) {
+        self.board_width = width;
         let indices = self.board_selection_indices();
         if indices.is_empty() {
             return;
@@ -3642,6 +3815,65 @@ hr{{border-color:#ccc}}\
         }
     }
 
+    pub fn copy_text_selection(&mut self, tx: &mut Tx) {
+        let Some(edit) = self.active_edit() else {
+            return;
+        };
+        let (a, b) = edit.range();
+        if a < b {
+            tx.copy(edit.text[a..b].to_string());
+        }
+    }
+
+    pub fn cut_text_selection(&mut self, tx: &mut Tx) {
+        let Some(target) = self.edit_target() else {
+            return;
+        };
+        let Some(edit) = self.active_edit() else {
+            return;
+        };
+        let (a, b) = edit.range();
+        if a >= b {
+            return;
+        }
+        let text = edit.text[a..b].to_string();
+        tx.copy(text);
+        if let Some(edit) = self.active_edit_for(target) {
+            edit.set_selection(a, b);
+            edit.insert("");
+        }
+        self.target_changed(target);
+        tx.focus(Self::target_focus_key(target), false);
+    }
+
+    pub fn paste_text_selection(&mut self, tx: &mut Tx) {
+        let Some(target) = self.edit_target() else {
+            return;
+        };
+        tx.read_clipboard(move |s: &mut State, content, tx| {
+            let text = content.text().to_string();
+            if text.is_empty() {
+                return;
+            }
+            if let Some(edit) = s.active_edit_for(target) {
+                edit.insert(&text);
+            }
+            s.target_changed(target);
+            tx.focus(Self::target_focus_key(target), false);
+        });
+    }
+
+    pub fn select_all_text(&mut self, tx: &mut Tx) {
+        let Some(target) = self.edit_target() else {
+            return;
+        };
+        if let Some(edit) = self.active_edit_for(target) {
+            let len = edit.text.len();
+            edit.set_selection(0, len);
+        }
+        tx.focus(Self::target_focus_key(target), false);
+    }
+
     /// Parent folder of the current note, relative to the vault root (`""` at the root).
     pub fn note_dir(&self) -> String {
         self.current
@@ -4583,6 +4815,7 @@ hr{{border-color:#ccc}}\
                     && let Ok(cards) = serde_json::from_str::<Vec<BoardCard>>(&text)
                 {
                     self.board_cards = cards;
+                    self.board_update_bindings();
                     self.board_selected = None;
                     self.board_history.clear();
                     self.board_future.clear();
@@ -5218,6 +5451,8 @@ fn open_demo_board(s: &mut State, title: &str) {
             start_head: None,
             end_head: None,
             locked: false,
+            start_bind: None,
+            end_bind: None,
         },
         BoardCard {
             id: 4,
@@ -5239,6 +5474,8 @@ fn open_demo_board(s: &mut State, title: &str) {
             start_head: None,
             end_head: None,
             locked: false,
+            start_bind: None,
+            end_bind: None,
         },
         BoardCard {
             id: 5,
@@ -5260,6 +5497,8 @@ fn open_demo_board(s: &mut State, title: &str) {
             start_head: None,
             end_head: None,
             locked: false,
+            start_bind: None,
+            end_bind: None,
         },
         BoardCard {
             id: 6,
@@ -5289,6 +5528,8 @@ fn open_demo_board(s: &mut State, title: &str) {
             start_head: None,
             end_head: None,
             locked: false,
+            start_bind: None,
+            end_bind: None,
         },
     ]);
     s.normalize_board_ids();
@@ -5811,6 +6052,36 @@ mod tests {
         let marks = inline_marks("a **bold** and `code`\n", 0, "#000000", "#00ff00");
         assert!(marks.iter().any(|mark| matches!(mark.mark, Mark::Bold)));
         assert!(marks.iter().any(|mark| matches!(mark.mark, Mark::Code)));
+    }
+
+    #[test]
+    fn board_connects_shapes_and_follows_them() {
+        let mut s = demo_state();
+        s.board_cards.truncate(2);
+        let left = s.board_cards[0].clone();
+        let right = s.board_cards[1].clone();
+        let from = State::board_anchor(&left, 1);
+        let to = State::board_anchor(&right, 3);
+        s.board_commit_path(vec![from, to], BoardKind::Arrow);
+        let line = s.board_cards.last().expect("arrow");
+        assert_eq!(line.start_bind, Some((left.id, 1)));
+        assert_eq!(line.end_bind, Some((right.id, 3)));
+        let before = line.x;
+        s.board_cards[0].x -= 40.0;
+        s.board_update_bindings();
+        let after = s.board_cards.last().expect("arrow").x;
+        assert_ne!(before, after, "moving a shape moves the connector");
+    }
+
+    #[test]
+    fn board_keeps_tool_defaults_for_new_shapes() {
+        let mut s = demo_state();
+        s.set_board_stroke_width(4.0);
+        s.set_board_stroke_style(2);
+        s.board_commit_path(vec![[10.0, 10.0], [120.0, 80.0]], BoardKind::Line);
+        let card = s.board_cards.last().expect("line");
+        assert_eq!(card.stroke, 4.0);
+        assert_eq!(card.stroke_style, 2);
     }
 
     #[test]

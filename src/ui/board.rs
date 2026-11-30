@@ -15,29 +15,35 @@ const WORLD: f32 = 4000.0;
 
 pub fn view(s: &State, p: &Palette, dark: bool) -> El {
     let t = s.t();
-    let grid = canvas_with(move |_, _| {
+    let pan = s.board_pan;
+    let zoom = s.board_zoom;
+    let grid = canvas_with(move |size, _| {
+        let [width, height] = size;
         let mut shape = Shape::new();
         let color = if dark {
             Color::WHITE.alpha(0.035)
         } else {
             Color::BLACK.alpha(0.05)
         };
-        let step = 32.0;
-        let mut x = 0.0;
-        while x < WORLD {
-            shape = shape.line([x, 0.0], [x, WORLD], 1.0, LineCap::Butt, color);
+        let step = (32.0 * zoom).max(4.0);
+        let start_x = pan[0].rem_euclid(step);
+        let start_y = pan[1].rem_euclid(step);
+        let mut x = start_x;
+        while x < width {
+            shape = shape.line([x, 0.0], [x, height], 1.0, LineCap::Butt, color);
             x += step;
         }
-        let mut y = 0.0;
-        while y < WORLD {
-            shape = shape.line([0.0, y], [WORLD, y], 1.0, LineCap::Butt, color);
+        let mut y = start_y;
+        while y < height {
+            shape = shape.line([0.0, y], [width, y], 1.0, LineCap::Butt, color);
             y += step;
         }
         shape
     })
     .key("board-grid")
     .absolute(0.0, 0.0)
-    .size(WORLD, WORLD);
+    .w_full()
+    .h_full();
 
     let mut content = el()
         .key("board-content")
@@ -48,12 +54,27 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         .scale(s.board_zoom)
         .origin(0.0, 0.0)
         .on_drag(|s: &mut State, d: &mut rune::Drag, tx: &mut Tx| canvas_drag(s, d, tx));
-    if s.board_grid {
-        content = content.child(grid);
-    }
 
     for (index, card) in s.board_cards.iter().enumerate() {
         content = content.child(element(s, p, dark, index, card));
+        if matches!(s.board_tool, BoardTool::Line | BoardTool::Arrow)
+            && matches!(
+                card.kind,
+                BoardKind::Card | BoardKind::Rect | BoardKind::Ellipse | BoardKind::Diamond
+            )
+        {
+            for side in 0..4 {
+                let [x, y] = State::board_anchor(card, side);
+                content = content.child(
+                    el().key(format!("board-node-{}-{side}", card.id))
+                        .absolute(x - 4.0, y - 4.0)
+                        .size(8.0, 8.0)
+                        .radius(4.0)
+                        .fill(p.accent.alpha(0.55))
+                        .border(1.0, p.text),
+                );
+            }
+        }
     }
     if let Some(draft) = &s.board_draft {
         content = content.child(draft_element(p, dark, draft, t.board_hint));
@@ -220,13 +241,16 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                 s.board_pan[1] -= e.dy;
             }
             true
-        })
-        .child(content);
+        });
 
-    if let Some(index) = s.board_selected
-        && let Some(card) = s.board_cards.get(index)
-    {
-        viewport = viewport.child(properties(s, p, dark, card, index).absolute(12.0, 12.0));
+    if s.board_grid {
+        viewport = viewport.child(grid);
+    }
+    viewport = viewport.child(content);
+
+    if s.board_props_open || s.board_selected.is_some() {
+        let card = s.board_properties_card();
+        viewport = viewport.child(properties(s, p, dark, &card, 0).absolute(12.0, 12.0));
     }
 
     viewport = viewport.child(
@@ -404,6 +428,13 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         ))
         .child(separator(p))
         .child(colors(s, p, dark))
+        .child(icon_tool(
+            "board-properties-toggle",
+            &icons::PALETTE,
+            t.properties,
+            p,
+            |s| s.toggle_board_properties(),
+        ))
         .child(el().grow(1.0))
         .child(icon_tool("board-undo", &icons::UNDO, t.undo, p, |s| {
             s.board_undo()
@@ -544,17 +575,19 @@ fn canvas_drag(s: &mut State, d: &mut rune::Drag, tx: &mut Tx) {
                     kind,
                     color: s.board_color,
                     fill: s.board_fill,
-                    stroke: 2.0,
+                    stroke: s.board_width,
                     opacity: 1.0,
                     label,
                     points: Vec::new(),
                     text_size: 18.0,
-                    stroke_style: 0,
-                    round: true,
+                    stroke_style: s.board_style,
+                    round: s.board_round,
                     align: 0,
                     start_head: None,
                     end_head: None,
                     locked: false,
+                    start_bind: None,
+                    end_bind: None,
                 });
             }
             if d.phase == Phase::Move

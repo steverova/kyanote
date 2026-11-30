@@ -303,6 +303,10 @@ pub struct Strings {
     pub history: &'static str,
     pub history_empty: &'static str,
     pub copy_selection: &'static str,
+    pub cut: &'static str,
+    pub copy: &'static str,
+    pub paste: &'static str,
+    pub select_all: &'static str,
 }
 
 pub fn strings(lang: Lang) -> &'static Strings {
@@ -547,6 +551,10 @@ static ES: Strings = Strings {
     history: "Historial",
     history_empty: "Todavía no hay versiones.",
     copy_selection: "Copiar selección",
+    cut: "Cortar",
+    copy: "Copiar",
+    paste: "Pegar",
+    select_all: "Seleccionar todo",
 };
 
 static EN: Strings = Strings {
@@ -784,6 +792,10 @@ static EN: Strings = Strings {
     history: "History",
     history_empty: "No versions yet.",
     copy_selection: "Copy selection",
+    cut: "Cut",
+    copy: "Copy",
+    paste: "Paste",
+    select_all: "Select all",
 };
 
 #[cfg(test)]

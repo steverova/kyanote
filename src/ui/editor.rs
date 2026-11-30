@@ -364,6 +364,9 @@ fn source(s: &State, p: &Palette) -> El {
                 .is_some_and(|image| s.paste_image(image.png().to_vec()))
         })
         .on_input_selection(|s: &mut State, _: &mut Tx| s.refresh_link_popup())
+        .on_secondary_press(|s: &mut State, press, _: &mut Tx| {
+            s.open_menu(press.x, press.y, MenuTarget::Editor);
+        })
         .on_input_key(|s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx| s.link_key(ev, tx))
         .on_submit(|s: &mut State, tx: &mut Tx| s.newline(tx));
     if !wrap {

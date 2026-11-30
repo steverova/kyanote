@@ -112,4 +112,6 @@
 - [x] Frontmatter aliases in wikilinks, switcher, backlinks and outgoing links.
 - [x] `.md` double-click open and `kyanote://` protocol parsing.
 - [x] Global tag view with counts and click-to-search.
-- [x] 123 tests passing; `fmt` and `clippy` clean.
+- [x] Editor Cut/Copy/Paste/Select-all menu in Source and Hybrid.
+- [x] Board infinite grid, properties button, persistent stroke defaults and shape connectors.
+- [x] 127 tests passing; `fmt` and `clippy` clean.
