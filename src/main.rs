@@ -172,16 +172,13 @@ mod tests {
         let numbers = rt.state.line_numbers;
         click(&mut rt, "toggle-line-numbers");
         assert_eq!(rt.state.line_numbers, !numbers, "line numbers toggle");
-        if rt.state.line_numbers {
-            assert!(!rt.state.wrap_lines, "numbers imply no soft wrap");
-        }
-        click(&mut rt, "toggle-line-numbers");
         let wrapped = rt.state.wrap_lines;
         click(&mut rt, "toggle-wrap");
         assert_eq!(rt.state.wrap_lines, !wrapped, "wrap toggle");
-        if rt.state.wrap_lines {
-            assert!(!rt.state.line_numbers, "wrapping hides line numbers");
-        }
+        assert_eq!(
+            rt.state.line_numbers, !numbers,
+            "toggling wrap leaves line numbers alone"
+        );
         let readable = rt.state.readable_width;
         click(&mut rt, "toggle-readable");
         assert_eq!(rt.state.readable_width, !readable, "readable width toggle");

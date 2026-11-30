@@ -2,7 +2,7 @@
 Type=Application
 Name=Kyanote
 GenericName=Markdown Notes
-Comment=Tus notas, en cristal
+Comment=Your notes, in crystal
 Exec=kyanote %F
 Icon=kyanote
 Terminal=false

@@ -1,186 +1,343 @@
 # Kyanote
 
-Un clon de Obsidian **local-first** para escritorio, construido con [Rune](https://github.com/anomalyco/rune).
+**Local-first Markdown notes for the desktop.** A vault is nothing more than a folder of `.md`
+files, so your notes stay readable with or without the app. No account, no proprietary database,
+no mandatory cloud.
 
-> *Kyanita* (cianita, el mineral azul) + *notes* → **Kyanote**. Tus notas, en cristal.
+Kyanote is built in Rust on top of [Rune](https://github.com/anomalyco/rune), with a native
+renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obsidian.
 
-Un vault es una carpeta normal de archivos Markdown. Sin cuenta, sin base de datos propietaria y
-sin nube obligatoria: si borrás la app, tus notas siguen ahí.
+> *Kyanite* (the blue mineral) + *notes* → **Kyanote**. Your notes, in crystal.
 
-## Qué funciona hoy
+![Kyanote preview](docs/screenshots/preview.png)
 
-- **Multi-vault**: sección **Vaults** al pie del sidebar con los vaults cargados, botón `+`
-  para agregar otra carpeta y `×` para quitarlos del listado (sin borrar archivos). También hay
-  un selector modal haciendo clic en el nombre del vault. Cada vault recuerda su última nota,
-  pines y colores.
-- Árbol de archivos con carpetas plegables, iconos, selección y refresco.
-- **Pestañas** con buffers propios, cierre individual, reordenar desde el menú contextual y
-  `＋` para una nota nueva.
-- Crear, eliminar, **renombrar y mover** notas. Al renombrar se reescriben los `[[enlaces]]`
-  del vault para que nada quede roto.
-- **Menú contextual** (clic derecho) en notas, carpetas y vault: abrir en pestaña/ventana nueva,
-  renombrar, eliminar, copiar ruta y mostrar en el explorador.
-- **Imágenes locales y remotas** en la vista previa: `![[foto.png]]`, `![alt](ruta/foto.png)` y
-  `![remota](https://…)`. Las locales se resuelven junto a la nota o en cualquier carpeta del vault;
-  las remotas se descargan en el worker con timeout y límite de tamaño.
-- Editor Markdown con **autoguardado**, **resaltado de sintaxis** por color y tres modos:
-  **Fuente**, **Híbrido** y **Vista previa**.
-- **Números de línea** (toggle en Ajustes, visibles en modo **Fuente**), **ajuste de línea** y
-  **ancho de lectura** para bloques largos; el acento de color también pinta títulos, enlaces y
-  citas en la vista previa. El modo del editor se recuerda entre sesiones.
-- **Tamaño de fuente rápido**: `⌘/Ctrl + scroll` sobre el editor.
-- **Microanimaciones** con springs de Rune: hover y estados de botones, switches deslizantes,
-  menús/popovers con scale + fade, diálogos y transición suave de tema/acento. Se respeta
-  **Reduce Motion** del sistema.
-- **Modo Híbrido**: cada bloque se ve como preview; hacés clic en uno y solo ese bloque se
-  convierte en editor. Las tablas se editan en una **grilla de celdas**, no en pipes.
-- **Toolbar de edición** en modo fuente: negrita, cursiva, títulos, listas, cita, código,
-  Mermaid, callout, enlaces, imagen, tabla, separador, propiedades, deshacer/rehacer y quitar
-  formato. Los formatos en línea son **toggle**: pulsar dos veces negrita, cursiva, subrayado,
-  tachado o código vuelve a dejar el texto como estaba.
-- **Autocompletado de `[[`**: al escribir un enlace aparece una lista de notas; Enter/Tab inserta
-  y las flechas navegan.
-- `[[wikilinks]]` con navegación, creación de notas faltantes y panel de **backlinks**.
-- **Task lists interactivas** en la vista previa: tildar `- [ ]` actualiza el Markdown.
-- **Copiar código** desde cada bloque de código de la vista previa.
-- **Diagramas Mermaid nativos** con `rune-mermaid` (flowchart, sequence, state, class, ER,
-  gantt, pie, mindmap, timeline, git graph y más). La elección es deliberada: Rune ya trae el
-  renderer nativo, así que no hace falta Pele ni un motor JavaScript embebido.
-- **Quick switcher** difuso (`⌘O` / `Ctrl+O`), incluso para crear una nota nueva escribiendo su nombre.
-- **Búsqueda full-text** con extractos (`⌘⇧F`) y búsqueda por `#etiqueta`.
-- **Command palette** (`⌘P`) con todos los comandos y sus atajos.
-- **Historial atrás/adelante** (`⌘[` / `⌘]`) y flechas en la barra superior.
-- **Nota diaria** (`⌘⇧D`) con plantilla `Plantillas/Diaria.md` o `Templates/Daily.md`.
-- **Propiedades/frontmatter**: panel de campos y editor YAML (`Editar propiedades`).
-- **Grafo local y global** con nodos clicables.
-- **Drag & drop** de imágenes/adjuntos: se copian a `Adjuntos/` y se inserta el enlace.
-- **Formateador JSON** (`⌘⇧J`) sobre la nota o la selección.
-- **Exportar** la nota desde el botón **⋯** de la esquina superior derecha: **PDF** (maquetado
-  para imprenta, con imágenes locales), **Markdown** (el `.md` tal cual) y **HTML** con estilos.
-  También están en la command palette.
-- **Etiquetas** inline en las notas, con panel de etiquetas de la nota actual.
-- **Fijar** notas y carpetas: quedan primeras en el árbol y muestran un pin.
-- **Color de icono** por nota/carpeta desde el menú contextual (se guarda por vault).
-- Ajustes (`⌘,`): idioma, tema, color de acento, **selector de fuentes del sistema** para el
-  editor, tamaño de texto, números de línea, ajuste de línea y ancho de lectura.
-- Icono de aplicación: cristal facetado (`assets/kyanote-crystal-icon.png`, versión cuadrada
-  del cristal). La gema cuadrada queda como asset alternativo.
-- **File watcher**: los cambios externos (otro editor, Git) refrescan el árbol y los enlaces.
-- Iconografía oficial de [Lucide](https://lucide.dev) vía `lucide-static-svg` (MIT/ISC).
-- **Modo híbrido** por bloques y **editor de tablas** con `pulldown-cmark` para partir bloques
-  y un parser propio de GFM para la grilla.
-- Resaltado del editor con el lexer **Markdown integrado de Rune** (`rune-kit::syntax`), que usa
-  Pierre's Highlights (80 lenguajes) y se aplica como marcas de color del `TextEdit`.
-- La vista previa aprovecha `Markdown` de Rune con selección de texto, copiar fuente, menú de
-  imagen (guardar/copiar), tablas GFM, **task lists interactivas**, bloques de código con botón
-  de copiar, diff fences y Mermaid nativo.
-- **Internacionalización** español/inglés. Al arrancar toma el idioma del sistema; se puede forzar
-  desde Ajustes.
-- Tema claro/oscuro/sistema, seis acentos, panel lateral y derecho redimensionables.
-- Persistencia de vault reciente, última nota, tema, idioma, acento, fuente, tamaño, anchos y
-  paneles visibles.
-- **Paneles ocultables** desde la barra superior o `⌘B` / `⌘⇧B`.
+## Why Kyanote
 
-## Atajos
+- **Your files are the database.** Notes are plain Markdown with optional YAML frontmatter.
+  Attachments are ordinary files next to them.
+- **Fast and quiet.** Opening a note, typing, searching, and switching tabs are all local. There
+  are no save dialogs: the worker autosaves while you type.
+- **A real desktop app.** Native window, native menus, native file dialogs, drag and drop, and
+  global quick capture — not a browser wrapped in a tab.
+- **Batteries included.** Wikilinks, backlinks, tags, a graph, daily notes, a command palette,
+  tabs, split preview, PDF/HTML export, and an experimental board.
+- **Yours in two languages.** English and Spanish UI, with system-language detection.
 
-| Atajo | Acción |
+## Feature tour
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/source.png" alt="Source editor with syntax highlighting, line numbers, and wrapped lines">
+      <br>
+      <sub><b>Source mode</b> — syntax highlighting, a line-number gutter, and soft wrapping that
+      keeps every number on its real source line.</sub>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/table-editor.png" alt="Table editor with cell grid">
+      <br>
+      <sub><b>Table editor</b> — edit GFM tables as a grid of cells instead of pipe syntax.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/board.png" alt="Experimental board with cards, lines, arrows, and free drawing">
+      <br>
+      <sub><b>Board (experimental)</b> — cards, text, lines, arrows, shapes, and free drawing on
+      an infinite grid.</sub>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/search.png" alt="Full-text vault search with tag results">
+      <br>
+      <sub><b>Vault search</b> — full-text results with excerpts, plus tags and replace-all.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/command-palette.png" alt="Command palette listing every action and shortcut">
+      <br>
+      <sub><b>Command palette</b> — every action, its shortcut, and fuzzy filtering.</sub>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/graph.png" alt="Local graph of notes and links">
+      <br>
+      <sub><b>Graph</b> — local and global views of how notes connect.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/settings.png" alt="Settings for appearance, language, editor font, line numbers, and wrapping">
+      <br>
+      <sub><b>Settings</b> — theme, accent, interface language, editor font, size, line numbers,
+      wrapping, and readable line length.</sub>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/preview.png" alt="Markdown preview with sidebar, tabs, Mermaid diagram, code block, and table">
+      <br>
+      <sub><b>Live preview</b> — GitHub-flavored Markdown, callouts, Mermaid, task lists, and
+      code blocks with a copy button.</sub>
+    </td>
+  </tr>
+</table>
+
+## Features
+
+### Vaults and files
+
+- **Multi-vault:** keep several vault folders in the sidebar, switch between them, or remove
+  them from the list without touching their files. Each vault remembers its last note, pins, and
+  icon colors.
+- **File tree** with collapsible folders, icons, selection, and refresh.
+- **Tabs** with independent buffers, per-tab close, reordering from the context menu, and `+`
+  for a new note.
+- Create, delete, **rename, and move** notes. Renaming rewrites `[[wikilinks]]` across the vault
+  so links do not break.
+- **Context menus** on notes, folders, and vaults: open in a new tab/window, rename, delete, copy
+  path, and reveal in the file manager.
+- **File watcher:** external edits from another editor or Git refresh the tree and links.
+- **Attachments by drag and drop:** images and files are copied into the vault and linked.
+- **Local and remote images** in preview: `![[photo.png]]`, `![alt](path/photo.png)`, and
+  `![remote](https://…)`. Remote images are fetched by the worker with a timeout and size limit.
+
+### Writing
+
+- Markdown editor with **autosave**, **syntax highlighting**, and three modes:
+  **Source**, **Hybrid**, and **Preview**.
+- **Source mode** with a format toolbar: bold, italic, headings, lists, quote, code, Mermaid,
+  callouts, links, images, tables, separators, properties, undo/redo, and clear formatting.
+  Inline formats are toggles: pressing bold twice restores the original text.
+- **Hybrid mode:** each block renders as preview; click one block to edit only that block.
+  Tables open in a **cell grid**, not in raw pipes.
+- **Line numbers and soft wrapping are independent.** The gutter numbers logical source lines and
+  leaves wrapped continuation rows blank, so both can stay on at the same time.
+- **Readable line length** for long lines, and **font size on the fly** with
+  `⌘/Ctrl + scroll`.
+- **Native Mermaid diagrams** through `rune-mermaid` (flowchart, sequence, state, class, ER,
+  gantt, pie, mindmap, timeline, git graph, and more). No embedded JavaScript engine.
+- **`[[wikilink]]` autocomplete** while typing: arrow keys to navigate, Enter/Tab to insert.
+- **Wikilinks** with navigation, missing-note creation, and a **backlinks** panel.
+- **Interactive task lists** in preview: ticking `- [ ]` updates the Markdown.
+- **Code blocks** with a copy button in preview.
+- **Properties/frontmatter:** a field panel and a YAML editor.
+- **JSON formatter** (`⌘⇧J` / `Ctrl+Shift+J`) for the note or the selection.
+- **Micro-animations** with Rune springs: hover states, sliding switches, menus, dialogs, and
+  theme/accent transitions. The system **Reduce Motion** preference is respected.
+
+### Finding things
+
+- **Quick switcher** (`⌘O` / `Ctrl+O`) with fuzzy matching, including creating a new note by
+  typing its name.
+- **Full-text vault search** (`⌘⇧F` / `Ctrl+Shift+F`) with excerpts and `#tag` search.
+- **Command palette** (`⌘P` / `Ctrl+P`) with every command and its shortcut.
+- **Back/forward history** (`⌘[` / `⌘]`) and toolbar arrows.
+- **Local and global graph** with clickable nodes.
+- **Tags** inline in notes, with a tag panel for the current note.
+- **Pin** notes and folders: pinned items sort first and show a pin.
+- **Per-note/folder icon colors** from the context menu, stored per vault.
+
+### Capture, export, and boards
+
+- **Daily note** (`⌘⇧D` / `Ctrl+Shift+D`) from `Plantillas/Diaria.md` when present.
+- **Quick capture** with an opt-in global shortcut (`Ctrl+Alt+N`): type one line and it becomes a
+  note under `Capturas/`.
+- **Export** from the `⋯` menu: **PDF** (print layout with local images), **Markdown** (the source
+  `.md`), and styled **HTML**. The same commands live in the palette.
+- **Split preview:** keep another note open beside the current one while you write.
+- **Board (experimental):** an Excalidraw-style canvas with cards, text, rectangles, diamonds,
+  ellipses, lines, arrows, free drawing, panning, zooming, colors, opacity, and selection handles.
+  Enable it in Settings.
+
+### Appearance and platform
+
+- Light, dark, and system themes; six accent colors.
+- **Internationalization:** English and Spanish, detected from the system or forced in Settings.
+- **System font picker** for the editor, plus text size.
+- Collapsible and resizable sidebar/right panel; layout is persisted between sessions.
+- Current note, last vault, theme, language, accent, font, sizes, panel widths, and visibility are
+  remembered.
+- Official [Lucide](https://lucide.dev) icons via `lucide-static-svg` (MIT/ISC).
+- **Single instance:** launching again focuses the existing window; `--new-instance` opens
+  another one.
+- Window icon and `.desktop` integration on Linux (`app id` `dev.kyanote.app`).
+
+## Keyboard shortcuts
+
+On macOS use `⌘`; on Windows/Linux use `Ctrl`.
+
+| Shortcut | Action |
 | --- | --- |
 | `⌘O` / `Ctrl+O` | Quick switcher |
-| `⌘⇧F` / `Ctrl+Shift+F` | Buscar en todo el vault |
-| `⌘N` / `Ctrl+N` | Nueva nota (en una pestaña nueva) |
-| `⌘T` / `Ctrl+T` | Nueva pestaña |
-| `⌘W` / `Ctrl+W` | Cerrar pestaña |
-| `⌘S` / `Ctrl+S` | Guardar ahora |
+| `⌘⇧F` / `Ctrl+Shift+F` | Search the vault |
 | `⌘P` / `Ctrl+P` | Command palette |
-| `⌘⇧D` / `Ctrl+Shift+D` | Nota diaria |
-| `⌘[` / `⌘]` | Atrás / adelante |
-| `⌘⇧J` / `Ctrl+Shift+J` | Formatear JSON |
-| Clic en el nombre del vault | Cambiar / quitar vaults |
-| Clic en el icono de la app | Enfoca la instancia existente |
-| `⌘E` / `Ctrl+E` | Ciclar Fuente → Híbrido → Preview |
-| `⌘B` / `Ctrl+B` | Mostrar/ocultar panel derecho |
-| `⌘⇧B` / `Ctrl+Shift+B` | Mostrar/ocultar sidebar |
-| `⌘R` / `Ctrl+R` | Releer el vault |
-| `⌘,` / `Ctrl+,` | Ajustes |
+| `⌘N` / `Ctrl+N` | New note in a new tab |
+| `⌘T` / `Ctrl+T` | New note in a new tab |
+| `⌘W` / `Ctrl+W` | Close the active tab |
+| `⌘S` / `Ctrl+S` | Save now |
+| `⌘⇧D` / `Ctrl+Shift+D` | Daily note |
+| `⌘[` / `Ctrl+[` | Back |
+| `⌘]` / `Ctrl+]` | Forward |
+| `⌘⇧J` / `Ctrl+Shift+J` | Format JSON |
+| `⌘E` / `Ctrl+E` | Cycle Source → Hybrid → Preview |
+| `⌘B` / `Ctrl+B` | Show/hide the right panel |
+| `⌘⇧B` / `Ctrl+Shift+B` | Show/hide the sidebar |
+| `⌘R` / `Ctrl+R` | Re-read the vault |
+| `⌘,` / `Ctrl+,` | Settings |
+| `⌘/Ctrl + scroll` | Editor font size |
+| `Ctrl+Alt+N` | Quick capture (opt-in in Settings) |
 
-## Desarrollar
+## Install
+
+### Linux
+
+**AppImage (recommended for a quick try):**
+
+```sh
+./scripts/build-appimage.sh
+# dist/Kyanote-x86_64.AppImage
+chmod +x dist/Kyanote-x86_64.AppImage
+./dist/Kyanote-x86_64.AppImage
+```
+
+**Per-user install** (binary, icon, and `.desktop` entry):
+
+```sh
+./packaging/install-linux.sh
+```
+
+This installs `kyanote` into `~/.local/bin`, the icon into the hicolor theme, and the application
+entry into `~/.local/share/applications`. Use `PREFIX=/usr/local` for a system-wide install.
+
+> **GNOME/Wayland and the dock icon:** GNOME does not use the window's embedded icon. It resolves
+> the icon from the `.desktop` entry and may cache it for the session. If a new icon appears in
+> the app grid but not in the dock, log out and back in. See
+> [`packaging/README.md`](packaging/README.md) for the details.
+
+### Windows
+
+Build the executable and MSI from Linux:
+
+```sh
+./scripts/build-windows.sh   # dist/Kyanote.exe
+./scripts/build-msi.sh       # dist/Kyanote-<version>-x64.msi
+```
+
+`build-windows.sh` uses `cargo-xwin`; the MSI build needs `msitools`/`wixl` (or set `WIXL`).
+On Windows you can also run `.\scripts\build-windows.ps1`.
+
+### macOS
+
+There is no packaged `.app` yet. Build and run from source:
+
+```sh
+cargo run --release
+```
+
+## Build from source
+
+Requirements: a recent Rust toolchain and the platform dependencies required by Rune/winit
+(GPU drivers, a C toolchain, and the usual Linux windowing libraries). For Linux packaging you
+also need `appimagetool` (downloaded automatically by the script) and optionally ImageMagick.
+
+```sh
+git clone https://github.com/steverova/kyanote.git
+cd kyanote
+cargo build --release
+```
+
+The binary is `target/release/note-app`; the packaged name is `kyanote`.
+
+## Development
 
 ```sh
 rune dev
 ```
 
-`src/view.rs` y `src/ui/**/*.rs` se parchean en caliente. Cambios de estado, firmas o módulos
-nuevos disparan rebuild y relanzamiento.
+`src/view.rs` and `src/ui/**/*.rs` are hot-patched. State, signature, or module changes trigger a
+rebuild and relaunch.
 
-## Verificar
+Useful commands:
 
 ```sh
 rune check
 cargo test
 ./scripts/test-e2e.sh
 cargo clippy --all-targets
-cargo run -- --snap /tmp/kyanote.png --scene demo-es
 ```
 
-`src/e2e.rs` es la suite de extremo a extremo: crea una vault temporal, levanta el worker real y
-maneja la UI con clics y teclas headless. Cubre edición/autosave, pestañas, toolbar, menú
-contextual, menú de exportación, exportación real a Markdown/HTML/PDF, ajustes, switcher,
-búsqueda, command palette, modos, frontmatter, tablas, nota diaria y grafo. El test de PDF se
-omite solo si no hay Chrome/Chromium, `wkhtmltopdf` ni `weasyprint` instalados.
+### Screenshots and scenes
 
-Escenas para snapshots: `demo`, `demo-es`, `welcome`, `welcome-es`, `settings-open`, `source`,
-`switcher`, `menu`, `rename`, `confirm`, `fonts`, `search`, `links`, `palette`, `graph`,
-`properties`, `vaults`, `font`, `hybrid`, `table`.
+Kyanote ships with scripted states for docs and visual checks:
 
-## Arquitectura
+```sh
+cargo run -- --list-scenes
+cargo run -- --snap /tmp/kyanote.png --scene demo-en --settle
+cargo run -- --snap /tmp/kyanote-source.png --scene source-en --settle
+```
+
+English scenes end in `-en` (`demo-en`, `source-en`, `settings-en`, `board-en`, …). Spanish
+scenes use the base name or `-es`.
+
+Regenerate the screenshots used by this README:
+
+```sh
+./scripts/docs-screenshots.sh
+```
+
+## Testing
+
+`src/e2e.rs` is an end-to-end suite that creates a temporary vault, runs the real worker, and
+drives the actual UI with headless pointer and keyboard input. It covers editing/autosave, tabs,
+the toolbar, context menus, the export menu and real Markdown/HTML/PDF export, settings, the
+switcher, search, command palette, editor modes, frontmatter, tables, daily notes, the graph, and
+the wrapped gutter.
+
+The PDF test is skipped only when Chrome/Chromium, `wkhtmltopdf`, or `weasyprint` is unavailable.
+
+## Architecture
 
 ```
 src/
-├── main.rs        AppSpec y atajos globales
-├── e2e.rs         suite de extremo a extremo con vault temporal y UI headless
-├── motion.rs      springs y transiciones compartidas de microanimación
-├── state.rs       estado, acciones, preferencias, árbol, búsqueda difusa
-├── format.rs      acciones de formato Markdown de la toolbar
-├── i18n.rs        catálogos ES/EN y detección del idioma del sistema
-├── theme.rs       paleta Kyanote y acentos
-├── icons.rs       catálogo de iconos Lucide mapeado a Rune
-├── vault.rs       worker de disco, índice, autosave, búsqueda y watcher
-├── wikilink.rs    parser de [[enlaces]], callouts y backlinks
-├── view.rs        composición raíz
-└── ui/            sidebar, pestañas/editor, panel, menú contextual, diálogos,
-                   selector de fuentes, switcher, ajustes, bienvenida
+├── main.rs        AppSpec, global shortcuts, single-instance wiring
+├── e2e.rs         end-to-end tests with a temporary vault and headless UI
+├── motion.rs      shared springs and micro-animation transitions
+├── state.rs       state, actions, preferences, tree, fuzzy search, scenes
+├── format.rs      Markdown formatting actions for the toolbar
+├── i18n.rs        ES/EN catalogs and system-language detection
+├── theme.rs       Kyanote palette and accents
+├── icons.rs       Lucide icon catalog mapped to Rune
+├── vault.rs       disk worker, index, autosave, search, watcher
+├── wikilink.rs    [[links]], callouts, and backlinks
+├── view.rs        root composition
+└── ui/            sidebar, tabs/editor, panel, context menu, dialogs,
+                   font picker, switcher, settings, welcome, board
 ```
 
-Todo el I/O vive en un hilo worker: la UI manda comandos y drena eventos en `poll`, así que el
-frame loop nunca toca el disco. El autosave se agrupa 420 ms dentro del worker y escribe el
-último texto, así que tipear nunca espera.
+All I/O lives on a worker thread: the UI sends commands and drains events in `poll`, so the frame
+loop never touches the disk. Autosave is debounced (420 ms) inside the worker and always writes
+the latest text, so typing never waits.
 
-## Estado
+The editor uses `rune::TextEdit` + a multiline `text_input`; previews use `rune-kit`'s Markdown
+renderer and native Mermaid. The wrapped line-number gutter asks Rune for the visual line layout
+and inserts blank rows under soft wraps, keeping numbers aligned to source lines.
 
-El plan completo, fases y pendientes están en [`PLAN.md`](PLAN.md).
+## Data and privacy
 
-## Builds
+- No telemetry and no network calls unless you add a remote image to a note.
+- No account, sync service, or proprietary format. A vault can be copied, backed up, or edited by
+  any Markdown tool.
+- Settings are stored with `rune::prefs::Prefs` under the app id `dev.kyanote.app`.
+- Deleting the app does not delete your vault.
 
-```sh
-./scripts/build-all.sh
-```
+## Status
 
-Genera:
+Kyanote is at **0.3.0**. The editor, vault, search, graph, export, and Linux packaging are usable;
+the board is marked experimental and evolves quickly.
 
-- `dist/Kyanote-x86_64.AppImage`
-- `dist/Kyanote.exe` (icono, versión y manifest embebidos; subsistema GUI)
-- `dist/Kyanote-<version>-x64.msi` (instalador; requiere `msitools`/`wixl`)
+The product plan, phases, and known trade-offs are in [`PLAN.md`](PLAN.md). Packaging details are
+in [`packaging/README.md`](packaging/README.md).
 
-## Instalar en Linux
+## Credits
 
-```sh
-./packaging/install-linux.sh
-```
-
-Copia el binario a `~/.local/bin/kyanote`, instala el icono y registra el `.desktop` en el menú
-de aplicaciones. Ver [`packaging/README.md`](packaging/README.md).
-
-El ícono de ventana en Linux depende de que el **app id** (`dev.kyanote.app`) coincida con el
-`.desktop`; la app ya lo declara con `rune::set_app_id`. En GNOME/Wayland conviene ejecutar el
-instalador una vez para que exista la entrada `.desktop`; en X11 y KDE/Wayland el ícono de runtime
-también se usa directamente.
+- Built with [Rune](https://github.com/anomalyco/rune).
+- Icons from [Lucide](https://lucide.dev) (MIT/ISC).
+- Markdown parsing via `pulldown-cmark` and `rune-kit`.

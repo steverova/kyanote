@@ -2,61 +2,85 @@
 
 ## Linux
 
+### Per-user install
+
 ```sh
 ./packaging/install-linux.sh
 ```
 
-Instala el binario en `~/.local/bin/kyanote`, el icono y el `.desktop` para el menú de
-aplicaciones. Usá `PREFIX=/usr/local` para una instalación del sistema (con permisos).
+This installs the binary as `~/.local/bin/kyanote`, the icon into the hicolor theme, and the
+`.desktop` entry into `~/.local/share/applications`. Use `PREFIX=/usr/local` for a system-wide
+install (with the right permissions).
 
-El icono `.png` es el mismo que usa la app en runtime; para un paquete real conviene generar
-también los tamaños 16–512 y, en macOS, un `.icns`.
+The `.png` is the same icon the app uses at runtime. For a distribution package, generate the
+16–512 px sizes as well; for macOS, an `.icns` is still pending.
 
+### AppImage
 
-## Integrar un AppImage en el escritorio
+```sh
+./scripts/build-appimage.sh
+# dist/Kyanote-x86_64.AppImage
+```
 
-Un AppImage muestra su icono en el administrador de archivos, pero **la ventana que abre no
-hereda ese icono automáticamente**. En GNOME/Wayland el compositor asocia la ventana a una
-entrada `.desktop` instalada, no al icono embebido. Opciones:
+The AppImage can be run directly. To register it in the desktop menu/dock, use
+**AppImageLauncher** or **Gearlever**, or install the `.desktop` entry manually with
+`./packaging/install-linux.sh`.
 
-1. **AppImageLauncher** o **Gearlever**: integran el AppImage, copian su `.desktop` e icono, y
-   el lanzador del menú/dock abre el AppImage.
-2. Instalar la entrada manualmente:
-   ```sh
-   ./packaging/install-linux.sh
-   ```
-   La app declara `StartupWMClass=dev.kyanote.app`, así que la ventana del AppImage coincide con
-   esa entrada. Ojo: el `Exec` del `.desktop` apunta a `kyanote`, no al AppImage.
-3. En X11 el icono de ventana (`_NET_WM_ICON`) se usa directamente; en KDE/Wayland también
-   `xdg-toplevel-icon-v1`. En GNOME hace falta la integración anterior.
+An AppImage shows its icon in the file manager, but **the window it opens does not inherit that
+icon automatically**. On GNOME/Wayland the compositor associates the window with an installed
+`.desktop` entry, not with the embedded icon. The app declares
+`StartupWMClass=dev.kyanote.app`, so the window of the AppImage matches that entry; note that the
+`Exec` line of the `.desktop` file points to `kyanote`, not to the AppImage.
+
+On X11 the window icon (`_NET_WM_ICON`) is used directly; KDE/Wayland also supports
+`xdg-toplevel-icon-v1`. GNOME needs the desktop-entry integration above.
+
+### The icon changed in the app grid but not in the dock (GNOME)
+
+On GNOME/Wayland the dock does not read the window's embedded icon. It resolves the icon by
+`app id` (`dev.kyanote.app`) through the `.desktop` entry and caches the texture for the GNOME
+Shell session. Replacing the PNG updates the app grid, but the dock can keep showing the previous
+icon until the session restarts. Check that the entry points to the new PNG:
+
+```sh
+grep '^Icon=' ~/.local/share/applications/dev.kyanote.app.desktop
+```
+
+If the path is correct and the file already has the new icon, log out and back in (on Wayland,
+restarting only the app is not enough). On X11 you can also reload GNOME Shell with `Alt+F2`, `r`.
+With an AppImage integration, the extracted icon usually lives in
+`~/.local/share/cachyos-pi/appimage-icons/` (CachyOS) or in AppImageLauncher/Gearlever's cache;
+removing that entry and re-integrating the AppImage forces the new path.
 
 ## Windows
 
-El `.exe` se compila con `cargo-xwin`:
+The `.exe` is cross-built with `cargo-xwin`:
 
 ```sh
 ./scripts/build-windows.sh
 # dist/Kyanote.exe
 ```
 
-El binario lleva embebidos el icono (`assets/kyanote.ico`), la información de versión y un
-manifest con DPI awareness. En release usa el subsistema GUI, así que no abre una consola.
+The binary embeds the icon (`assets/kyanote.ico`), version information, and a DPI-awareness
+manifest. Release builds use the GUI subsystem, so no console window opens.
 
-Para generar el instalador MSI (instala en `Program Files\Kyanote` y crea accesos en el menú
-inicio y el escritorio):
+To build the MSI installer (installs into `Program Files\Kyanote` and creates Start Menu and
+desktop shortcuts):
 
 ```sh
-# Linux: necesita msitools (wixl)
+# Linux: requires msitools (wixl)
 ./scripts/build-msi.sh
 # dist/Kyanote-<version>-x64.msi
 ```
 
-En Windows se puede abrir el MSI directamente; también se puede construir con WiX Toolset
-(`candle` + `light`) o con `msitools` en Linux. `WIXL=/ruta/a/wixl` permite usar una copia
-local.
+On Windows you can open the MSI directly, or build it with WiX Toolset (`candle` + `light`) or
+`msitools` on Linux. `WIXL=/path/to/wixl` selects a local `wixl` binary.
 
-## Instancia única
+## macOS
 
-La app usa un socket en `$XDG_RUNTIME_DIR` (Linux/macOS) o un puerto loopback (Windows). Una
-segunda ejecución normal enfoca la ventana existente; `open_in_new_window` pasa
-`--new-instance` para abrir otra de verdad.
+There is no packaged `.app` yet. Build from source with `cargo run --release`.
+
+## Single instance
+
+The app uses a socket in `$XDG_RUNTIME_DIR` (Linux/macOS) or a loopback port (Windows). Running it
+again normally focuses the existing window; `--new-instance` opens another one for real.

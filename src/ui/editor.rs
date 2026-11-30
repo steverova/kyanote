@@ -260,11 +260,19 @@ fn source(s: &State, p: &Palette) -> El {
     let style = TextStyle::new(s.editor_size, 400.0)
         .lh(line_h)
         .family(family);
-    // Numbers need one row per source line; wrapping would push the following numbers out of
-    // step, so numbered mode is a code-style no-wrap view with sideways scrolling.
-    let wrap = s.wrap_lines && !s.line_numbers;
+    // Wrapping is independent of numbering: the gutter leaves a blank row under each soft wrap
+    // so the next number still sits on its source line.
+    let wrap = s.wrap_lines;
     let lines = s.editor.text.split('\n').count().max(1);
     let digits = lines.to_string().len();
+    let numbers = if s.wrap_lines {
+        s.gutter_text.clone()
+    } else {
+        (1..=lines)
+            .map(|n| format!("{n:>digits$}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
 
     let mut field = text_input(&s.editor, style)
         .key("editor")
@@ -282,6 +290,14 @@ fn source(s: &State, p: &Palette) -> El {
     if !wrap {
         field = field.nowrap();
     }
+    if wrap && s.line_numbers {
+        // The gutter follows the field's visual lines, which depend on its width.
+        field = field.on_layout_tx(|s: &mut State, rect: [f32; 4], tx: &mut Tx| {
+            if !s.gutter_layout((rect[2], rect[3]), tx) {
+                tx.live_only();
+            }
+        });
+    }
 
     let mut content = row()
         .key("editor-content")
@@ -289,10 +305,6 @@ fn source(s: &State, p: &Palette) -> El {
         .items_start()
         .min_w(0.0);
     if s.line_numbers {
-        let numbers = (1..=lines)
-            .map(|n| format!("{n:>digits$}"))
-            .collect::<Vec<_>>()
-            .join("\n");
         let gutter_w = (digits as f32 * s.editor_size * 0.62).max(16.0) + 12.0;
         content = content.child(
             el().key("line-numbers")

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use rune::prefs::Prefs;
-use rune::{Image, ImageCache, Key, KeyEvent, Mark, MarkRange, TextEdit, Tx};
+use rune::{Image, ImageCache, Key, KeyEvent, Mark, MarkRange, TextEdit, TextLine, Tx};
 
 use crate::format::{self, Format};
 use crate::i18n::{self, Lang, LangSetting, Strings};
@@ -381,6 +381,16 @@ pub struct State {
     pub font_query: TextEdit,
     pub editor_size: f32,
     pub line_numbers: bool,
+    /// The gutter when line numbers and wrapping are both on: one row per visual line, with
+    /// blanks under wrapped continuations so the next number stays on its source line.
+    pub gutter_text: String,
+    gutter_ys: Vec<Option<f32>>,
+    gutter_baseline: Option<f32>,
+    gutter_pending: usize,
+    gutter_queued: bool,
+    gutter_gen: u64,
+    gutter_dirty: bool,
+    gutter_size: Option<(f32, f32)>,
     pub copied_code: Option<usize>,
     pub copied_at: Option<Instant>,
     pub window_controls_inside: bool,
@@ -606,6 +616,14 @@ pub fn init() -> State {
         font_query: TextEdit::new(""),
         editor_size,
         line_numbers,
+        gutter_text: String::new(),
+        gutter_ys: Vec::new(),
+        gutter_baseline: None,
+        gutter_pending: 0,
+        gutter_queued: false,
+        gutter_gen: 0,
+        gutter_dirty: line_numbers && wrap_lines,
+        gutter_size: None,
         copied_code: None,
         copied_at: None,
         window_controls_inside,
@@ -677,6 +695,15 @@ pub fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
         }
     }
     changed |= s.expire_copy_feedback(Instant::now());
+    if s.gutter_dirty
+        && s.line_numbers
+        && s.wrap_lines
+        && s.mode == Mode::Source
+        && s.current.is_some()
+    {
+        s.refresh_gutter(tx);
+        changed = true;
+    }
     if s.pending_relaunch {
         s.pending_relaunch = false;
         tx.relaunch();
@@ -1065,24 +1092,122 @@ impl State {
 
     pub fn toggle_line_numbers(&mut self) {
         self.line_numbers = !self.line_numbers;
-        // The numbered gutter is one row per source line, so it cannot follow soft wraps.
         if self.line_numbers {
-            self.wrap_lines = false;
-            let _ = self.prefs.set("wrap_lines", &self.wrap_lines);
             // Numbers are drawn in the source gutter; sitting in Preview would look like the
             // setting did nothing.
             self.set_mode(Mode::Source);
         }
+        self.invalidate_gutter();
         let _ = self.prefs.set("line_numbers", &self.line_numbers);
     }
 
     pub fn toggle_wrap_lines(&mut self) {
         self.wrap_lines = !self.wrap_lines;
-        if self.wrap_lines {
-            self.line_numbers = false;
-            let _ = self.prefs.set("line_numbers", &self.line_numbers);
-        }
+        self.invalidate_gutter();
         let _ = self.prefs.set("wrap_lines", &self.wrap_lines);
+    }
+
+    /// Forget the wrapped gutter after the editor text or its layout changes. The next view
+    /// draws plain numbers until the runtime reports the new visual lines.
+    pub fn invalidate_gutter(&mut self) {
+        self.gutter_text.clear();
+        self.gutter_gen = self.gutter_gen.wrapping_add(1);
+        self.gutter_queued = false;
+        self.gutter_pending = 0;
+        self.gutter_dirty = self.line_numbers && self.wrap_lines;
+    }
+
+    /// The editor field's size, from its `on_layout` handler. Wrapping depends on its width and
+    /// the gutter on its height, so a new size re-reads every visual line.
+    pub fn gutter_layout(&mut self, size: (f32, f32), tx: &mut Tx) -> bool {
+        if self.gutter_size != Some(size) {
+            self.gutter_size = Some(size);
+            if self.line_numbers && self.wrap_lines {
+                self.refresh_gutter(tx);
+                return true;
+            }
+        } else if self.gutter_dirty && self.line_numbers && self.wrap_lines {
+            self.refresh_gutter(tx);
+            return true;
+        }
+        false
+    }
+
+    /// Ask the runtime for the `y` of every source line, so the gutter can leave a blank row
+    /// under each soft wrap. Only meaningful with both line numbers and wrapping on.
+    pub fn refresh_gutter(&mut self, tx: &mut Tx) {
+        if !self.line_numbers || !self.wrap_lines || self.gutter_queued {
+            return;
+        }
+        self.gutter_dirty = false;
+        self.gutter_queued = true;
+        self.gutter_baseline = None;
+        self.gutter_gen = self.gutter_gen.wrapping_add(1);
+        let generation = self.gutter_gen;
+        let mut starts = Vec::new();
+        starts.push(0usize);
+        for (byte, ch) in self.editor.text.bytes().enumerate() {
+            if ch == b'\n' {
+                starts.push(byte + 1);
+            }
+        }
+        self.gutter_pending = starts.len();
+        self.gutter_ys = vec![None; starts.len()];
+        for (index, byte) in starts.into_iter().enumerate() {
+            tx.text_line("editor", byte, move |s: &mut State, line, _| {
+                if s.gutter_gen == generation {
+                    s.gutter_line(index, line);
+                }
+            });
+        }
+    }
+
+    fn gutter_line(&mut self, index: usize, line: Option<TextLine>) {
+        if !self.gutter_queued {
+            return;
+        }
+        if let Some(line) = line {
+            if index == 0 {
+                self.gutter_baseline = Some(line.rect[1]);
+            }
+            if let Some(y) = self.gutter_ys.get_mut(index) {
+                *y = Some(line.rect[1]);
+            }
+        }
+        self.gutter_pending = self.gutter_pending.saturating_sub(1);
+        if self.gutter_pending == 0 {
+            self.gutter_queued = false;
+            self.build_gutter();
+        }
+    }
+
+    fn build_gutter(&mut self) {
+        let Some(baseline) = self.gutter_baseline else {
+            // No field yet: try again on the next frame.
+            self.gutter_dirty = true;
+            return;
+        };
+        let line_h = (self.editor_size * 1.58).round().max(1.0);
+        let mut rows: Vec<Option<usize>> = Vec::new();
+        for (index, y) in self.gutter_ys.iter().enumerate() {
+            let Some(y) = *y else { continue };
+            let row = (((y - baseline) / line_h).round().max(0.0)) as usize;
+            if row >= rows.len() {
+                rows.resize(row + 1, None);
+            }
+            rows[row] = Some(index + 1);
+        }
+        let digits = self.gutter_ys.len().to_string().len();
+        let mut text = String::new();
+        for (row, number) in rows.iter().enumerate() {
+            if row > 0 {
+                text.push('\n');
+            }
+            if let Some(number) = number {
+                text.push_str(&format!("{number:>digits$}"));
+            }
+        }
+        self.gutter_text = text;
     }
 
     pub fn toggle_readable_width(&mut self) {
@@ -1918,6 +2043,7 @@ impl State {
             self.parked.clear();
             self.current = None;
             self.editor = rich_editor("");
+            self.invalidate_gutter();
             self.history_back.clear();
             self.history_forward.clear();
             self.status = Status::Idle;
@@ -2031,6 +2157,7 @@ impl State {
         self.link_popup = None;
         if let Some(tab) = self.parked.remove(path) {
             self.editor = tab.editor;
+            self.invalidate_gutter();
             self.mode = tab.mode;
             self.dirty = tab.dirty;
             self.edit_rev = tab.edit_rev;
@@ -2061,6 +2188,7 @@ impl State {
             self.active_tab = 0;
             self.current = None;
             self.editor = rich_editor("");
+            self.invalidate_gutter();
             self.loading = false;
             self.dirty = false;
             self.confirm = None;
@@ -2837,6 +2965,7 @@ hr{{border-color:#ccc}}\
         };
         self.edit_rev += 1;
         self.dirty = true;
+        self.gutter_dirty = self.line_numbers && self.wrap_lines;
         self.io.send(Command::Write {
             path,
             text: self.editor.text.clone(),
@@ -3324,6 +3453,7 @@ hr{{border-color:#ccc}}\
                     self.active_tab = 0;
                     self.current = None;
                     self.editor = rich_editor("");
+                    self.invalidate_gutter();
                     self.loading = false;
                     self.new_tab_pending = false;
                     self.history_back.clear();
@@ -3405,6 +3535,7 @@ hr{{border-color:#ccc}}\
                 }
                 self.current = Some(path.clone());
                 self.editor = rich_editor(text);
+                self.invalidate_gutter();
                 self.highlight_editor();
                 self.loading = false;
                 self.dirty = false;
@@ -3496,6 +3627,7 @@ hr{{border-color:#ccc}}\
                     self.active_tab = 0;
                     self.current = None;
                     self.editor = rich_editor("");
+                    self.invalidate_gutter();
                     self.loading = false;
                     self.dirty = false;
                 } else if was_active {
@@ -3779,29 +3911,45 @@ pub type Scene = (&'static str, fn(&mut State));
 pub fn scenes() -> &'static [Scene] {
     &[
         ("demo", demo),
+        ("demo-en", demo_en),
         ("demo-es", demo_es),
         ("welcome", welcome_scene),
+        ("welcome-en", welcome_en_scene),
         ("welcome-es", welcome_es_scene),
         ("settings-open", settings_scene),
+        ("settings-en", settings_en_scene),
         ("source", source_scene),
+        ("source-en", source_en_scene),
         ("switcher", switcher_scene),
+        ("switcher-en", switcher_en_scene),
         ("menu", menu_scene),
         ("sidebar-menu", sidebar_menu_scene),
         ("rename", rename_scene),
         ("confirm", confirm_scene),
         ("fonts", fonts_scene),
+        ("fonts-en", fonts_en_scene),
         ("search", search_scene),
+        ("search-en", search_en_scene),
         ("links", links_scene),
+        ("links-en", links_en_scene),
         ("palette", palette_scene),
+        ("palette-en", palette_en_scene),
         ("graph", graph_scene),
+        ("graph-en", graph_en_scene),
         ("properties", properties_scene),
+        ("properties-en", properties_en_scene),
         ("vaults", vaults_scene),
+        ("vaults-en", vaults_en_scene),
         ("vault-menu", vault_menu_scene),
         ("board", board_scene),
+        ("board-en", board_en_scene),
         ("font", font_scene),
         ("no-panel", no_panel_scene),
+        ("no-panel-en", no_panel_en_scene),
         ("hybrid", hybrid_scene),
+        ("hybrid-en", hybrid_en_scene),
         ("table", table_scene),
+        ("table-en", table_en_scene),
     ]
 }
 
@@ -3819,10 +3967,21 @@ fn settings_scene(s: &mut State) {
     s.settings_open = true;
 }
 
+fn settings_en_scene(s: &mut State) {
+    demo_en(s);
+    s.settings_open = true;
+}
+
 fn welcome_es_scene(s: &mut State) {
     welcome_scene(s);
     s.lang = Lang::Es;
     s.lang_setting = LangSetting::Es;
+}
+
+fn welcome_en_scene(s: &mut State) {
+    welcome_scene(s);
+    s.lang = Lang::En;
+    s.lang_setting = LangSetting::En;
 }
 
 fn source_scene(s: &mut State) {
@@ -3830,8 +3989,22 @@ fn source_scene(s: &mut State) {
     s.mode = Mode::Source;
 }
 
+fn source_en_scene(s: &mut State) {
+    demo_en(s);
+    s.mode = Mode::Source;
+    s.wrap_lines = true;
+    s.invalidate_gutter();
+}
+
 fn switcher_scene(s: &mut State) {
     demo(s);
+    s.switcher = Some(Switcher {
+        query: TextEdit::new(""),
+    });
+}
+
+fn switcher_en_scene(s: &mut State) {
+    demo_en(s);
     s.switcher = Some(Switcher {
         query: TextEdit::new(""),
     });
@@ -3866,8 +4039,18 @@ fn fonts_scene(s: &mut State) {
     s.open_font_picker();
 }
 
+fn fonts_en_scene(s: &mut State) {
+    demo_en(s);
+    s.open_font_picker();
+}
+
 fn search_scene(s: &mut State) {
     demo(s);
+    s.open_search();
+}
+
+fn search_en_scene(s: &mut State) {
+    demo_en(s);
     s.open_search();
 }
 
@@ -3876,13 +4059,22 @@ fn graph_scene(s: &mut State) {
     s.open_graph(false);
 }
 
+fn graph_en_scene(s: &mut State) {
+    demo_en(s);
+    s.open_graph(false);
+}
+
 fn hybrid_scene(s: &mut State) {
     demo(s);
     s.mode = Mode::Hybrid;
 }
 
-fn table_scene(s: &mut State) {
-    demo(s);
+fn hybrid_en_scene(s: &mut State) {
+    demo_en(s);
+    s.mode = Mode::Hybrid;
+}
+
+fn open_demo_table(s: &mut State) {
     if let Some(range) = crate::blocks::ranges(&s.editor.text)
         .into_iter()
         .find(|range| crate::table::is_table(&s.editor.text[range.clone()]))
@@ -3891,8 +4083,23 @@ fn table_scene(s: &mut State) {
     }
 }
 
+fn table_scene(s: &mut State) {
+    demo(s);
+    open_demo_table(s);
+}
+
+fn table_en_scene(s: &mut State) {
+    demo_en(s);
+    open_demo_table(s);
+}
+
 fn no_panel_scene(s: &mut State) {
     demo(s);
+    s.show_panel = false;
+}
+
+fn no_panel_en_scene(s: &mut State) {
+    demo_en(s);
     s.show_panel = false;
 }
 
@@ -3903,6 +4110,16 @@ fn font_scene(s: &mut State) {
 
 fn board_scene(s: &mut State) {
     demo(s);
+    open_demo_board(s, "Ideas del proyecto");
+}
+
+fn board_en_scene(s: &mut State) {
+    demo_en(s);
+    open_demo_board(s, "Project ideas");
+    s.board_selected = None;
+}
+
+fn open_demo_board(s: &mut State, title: &str) {
     s.board_enabled = true;
     s.board_open = true;
     s.board_cards.extend([
@@ -3917,7 +4134,7 @@ fn board_scene(s: &mut State) {
             fill: None,
             stroke: 2.0,
             opacity: 1.0,
-            label: "Ideas del proyecto".into(),
+            label: title.into(),
             points: Vec::new(),
             text_size: 24.0,
             stroke_style: 0,
@@ -4018,6 +4235,11 @@ fn vaults_scene(s: &mut State) {
     s.vault_switcher = true;
 }
 
+fn vaults_en_scene(s: &mut State) {
+    demo_en(s);
+    s.vault_switcher = true;
+}
+
 fn properties_scene(s: &mut State) {
     demo(s);
     s.editor =
@@ -4025,8 +4247,19 @@ fn properties_scene(s: &mut State) {
     s.open_frontmatter_editor();
 }
 
+fn properties_en_scene(s: &mut State) {
+    demo_en(s);
+    s.editor = TextEdit::new("---\nstatus: done\naliases: Home\n---\n\n# Welcome to Kyanote\n");
+    s.open_frontmatter_editor();
+}
+
 fn palette_scene(s: &mut State) {
     demo(s);
+    s.open_palette();
+}
+
+fn palette_en_scene(s: &mut State) {
+    demo_en(s);
     s.open_palette();
 }
 
@@ -4039,13 +4272,78 @@ fn links_scene(s: &mut State) {
     s.refresh_link_popup();
 }
 
+fn links_en_scene(s: &mut State) {
+    demo_en(s);
+    s.mode = Mode::Source;
+    s.editor = rich_editor("Link to [[Ide");
+    s.highlight_editor();
+    s.editor.set_caret(12);
+    s.refresh_link_popup();
+}
+
+const DEMO_ES: [(&str, &str); 4] = [
+    (
+        "Bienvenida.md",
+        "# Bienvenido a Kyanote\n\nTus notas viven en una carpeta de archivos Markdown. Esta es la vista previa.\n\n- Escribí en [[Idea]] o abrí el buscador con **⌘O**.\n- Probá el panel de **backlinks** a la derecha.\n\n> [!nota]\n> Todo se guarda solo, sin diálogos.\n\n#bienvenida\n\n## Cómo se conecta\n\n```mermaid\nflowchart LR\n  Vault --> Notas\n  Notas --> Enlaces\n```\n\n```js\nconsole.log(\"Kyanote\");\n```\n\n| Concepto | Valor |\n| --- | --- |\n| Vault | Carpeta |\n| Nota | Markdown |\n",
+    ),
+    (
+        "Notas/Idea.md",
+        "# Idea\n\nUna nota enlazada desde [[Bienvenida]].\n\n## Pendientes\n\n- [ ] Probar el editor\n- [x] Abrir el vault\n\n#idea\n",
+    ),
+    (
+        "Notas/Diario/2026-11-28.md",
+        "# 2026-11-28\n\nHoy arranca Kyanote. La idea es simple: **tus notas, en cristal**.\n",
+    ),
+    (
+        "Proyectos/Kyanote.md",
+        "# Kyanote\n\nUn clon de Obsidian local-first.\n\n## Flujo\n\n```mermaid\nflowchart LR\n  Idea --> Nota\n  Nota --> Vault\n```\n\nVolver a [[Bienvenida]].\n\n#proyecto\n",
+    ),
+];
+
+const DEMO_EN: [(&str, &str); 4] = [
+    (
+        "Welcome.md",
+        "# Welcome to Kyanote\n\nYour notes live in a plain folder of Markdown files. This is the live preview.\n\n- Write in [[Idea]] or open the quick switcher with **⌘O**.\n- Try the **backlinks** panel on the right.\n\n> [!note]\n> Everything saves automatically, without dialogs.\n\n#welcome\n\n## How it connects\n\n```mermaid\nflowchart LR\n  Vault --> Notes\n  Notes --> Links\n```\n\n```js\nconsole.log(\"Kyanote\");\n```\n\n| Concept | Value |\n| --- | --- |\n| Vault | Folder |\n| Note | Markdown |\n",
+    ),
+    (
+        "Notes/Idea.md",
+        "# Idea\n\nA note linked from [[Welcome]].\n\n## To do\n\n- [ ] Try the editor\n- [x] Open the vault\n\n#idea\n",
+    ),
+    (
+        "Notes/Daily/2026-11-28.md",
+        "# 2026-11-28\n\nKyanote starts today. The idea is simple: **your notes, in crystal**.\n",
+    ),
+    (
+        "Projects/Kyanote.md",
+        "# Kyanote\n\nA local-first Obsidian alternative.\n\n## Flow\n\n```mermaid\nflowchart LR\n  Idea --> Note\n  Note --> Vault\n```\n\nBack to [[Welcome]].\n\n#project\n",
+    ),
+];
+
 fn demo_es(s: &mut State) {
-    demo(s);
     s.lang = Lang::Es;
     s.lang_setting = LangSetting::Es;
+    demo_with(s, &DEMO_ES);
+}
+
+fn demo_en(s: &mut State) {
+    s.lang = Lang::En;
+    s.lang_setting = LangSetting::En;
+    demo_with(s, &DEMO_EN);
+    s.recent = vec![
+        "/vault".into(),
+        "/home/steve/Documents/Notes".into(),
+        "/home/steve/Documents/Work".into(),
+    ];
+    if let Some(card) = s.board_cards.get_mut(1) {
+        card.label = "Task".into();
+    }
 }
 
 fn demo(s: &mut State) {
+    demo_with(s, &DEMO_ES);
+}
+
+fn demo_with(s: &mut State, notes: &[(&str, &str); 4]) {
     s.demo = true;
     s.recent = vec![
         "/vault".into(),
@@ -4053,43 +4351,32 @@ fn demo(s: &mut State) {
         "/home/steve/Documents/Trabajo".into(),
     ];
     s.root = Some(PathBuf::from("/vault"));
-    let notes = [
-        (
-            "Bienvenida.md",
-            "# Bienvenido a Kyanote\n\nTus notas viven en una carpeta de archivos Markdown. Esta es la vista previa.\n\n- Escribí en [[Idea]] o abrí el buscador con **⌘O**.\n- Probá el panel de **backlinks** a la derecha.\n\n> [!nota]\n> Todo se guarda solo, sin diálogos.\n\n#bienvenida\n\n## Cómo se conecta\n\n```mermaid\nflowchart LR\n  Vault --> Notas\n  Notas --> Enlaces\n```\n\n```js\nconsole.log(\"Kyanote\");\n```\n\n| Concepto | Valor |\n| --- | --- |\n| Vault | Carpeta |\n| Nota | Markdown |\n",
-        ),
-        (
-            "Notas/Idea.md",
-            "# Idea\n\nUna nota enlazada desde [[Bienvenida]].\n\n## Pendientes\n\n- [ ] Probar el editor\n- [x] Abrir el vault\n\n#idea\n",
-        ),
-        (
-            "Notas/Diario/2026-11-28.md",
-            "# 2026-11-28\n\nHoy arranca Kyanote. La idea es simple: **tus notas, en cristal**.\n",
-        ),
-        (
-            "Proyectos/Kyanote.md",
-            "# Kyanote\n\nUn clon de Obsidian local-first.\n\n## Flujo\n\n```mermaid\nflowchart LR\n  Idea --> Nota\n  Nota --> Vault\n```\n\nVolver a [[Bienvenida]].\n\n#proyecto\n",
-        ),
-    ];
     s.notes = notes
         .iter()
         .map(|(path, text)| NoteMeta::from_text((*path).into(), text, 0))
         .collect();
     s.notes.sort_by_key(|n| n.path.to_lowercase());
     s.highlight_editor();
-    s.expanded.insert("Notas".into());
-    s.expanded.insert("Notas/Diario".into());
-    s.expanded.insert("Proyectos".into());
-    s.pinned.insert("Proyectos/Kyanote.md".into());
-    s.icon_colors.insert("Notas/Idea.md".into(), 2);
-    s.icon_colors.insert("Proyectos".into(), 4);
+    for (path, _) in notes.iter().skip(1) {
+        let mut parts: Vec<&str> = path.split('/').collect();
+        parts.pop();
+        let mut folder = String::new();
+        for part in parts {
+            if !folder.is_empty() {
+                folder.push('/');
+            }
+            folder.push_str(part);
+            s.expanded.insert(folder.clone());
+        }
+    }
+    s.pinned.insert(notes[3].0.into());
+    s.icon_colors.insert(notes[1].0.into(), 2);
+    if let Some((folder, _)) = notes[3].0.rsplit_once('/') {
+        s.icon_colors.insert(folder.into(), 4);
+    }
     s.rebuild_rows();
-    s.current = Some("Bienvenida.md".into());
-    s.tabs = vec![
-        "Bienvenida.md".into(),
-        "Notas/Idea.md".into(),
-        "Proyectos/Kyanote.md".into(),
-    ];
+    s.current = Some(notes[0].0.into());
+    s.tabs = vec![notes[0].0.into(), notes[1].0.into(), notes[3].0.into()];
     s.active_tab = 0;
     s.editor = rich_editor(notes[0].1);
     s.mode = Mode::Preview;
@@ -4237,14 +4524,16 @@ mod tests {
     }
 
     #[test]
-    fn line_numbers_and_wrap_are_exclusive() {
+    fn line_numbers_and_wrap_are_independent() {
         let mut s = demo_state();
         s.line_numbers = false;
         s.wrap_lines = true;
         s.toggle_line_numbers();
-        assert!(s.line_numbers && !s.wrap_lines, "numbers turn wrapping off");
+        assert!(s.line_numbers && s.wrap_lines, "numbers keep wrapping on");
         s.toggle_wrap_lines();
-        assert!(s.wrap_lines && !s.line_numbers, "wrapping hides numbers");
+        assert!(s.line_numbers && !s.wrap_lines, "wrapping keeps numbers on");
+        s.toggle_line_numbers();
+        assert!(!s.line_numbers && !s.wrap_lines);
     }
 
     #[test]

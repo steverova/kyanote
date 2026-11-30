@@ -453,9 +453,11 @@ fn e2e_settings_toggles_font_and_preferences() {
     let wrap = app.state().wrap_lines;
     app.click("toggle-wrap");
     assert_eq!(app.state().wrap_lines, !wrap);
-    if app.state().wrap_lines {
-        assert!(!app.state().line_numbers, "wrapping turns the gutter off");
-    }
+    assert_eq!(
+        app.state().line_numbers,
+        !numbers,
+        "wrapping does not hide the gutter"
+    );
 
     let readable = app.state().readable_width;
     app.click("toggle-readable");
@@ -552,6 +554,34 @@ fn e2e_modes_switch_and_source_has_the_gutter_and_toolbar() {
     assert!(
         app.rt().find("line-numbers").is_some(),
         "the source gutter is mounted"
+    );
+}
+
+#[test]
+fn e2e_wrapped_gutter_keeps_numbers_on_source_lines() {
+    let long = "palabra ".repeat(80);
+    let note = format!("# Hola\n\n{long}\n\nfinal");
+    let mut app = E2e::new("wrapped-gutter", &[("Nota.md", &note)]);
+    app.open_note("Nota.md");
+    app.state_mut().line_numbers = true;
+    app.state_mut().wrap_lines = true;
+    app.state_mut().invalidate_gutter();
+    app.refresh();
+    for _ in 0..4 {
+        app.frame();
+    }
+
+    let gutter = app.state().gutter_text.clone();
+    let rows: Vec<&str> = gutter.lines().collect();
+    assert!(rows.len() > 5, "the long line wraps into several rows");
+    assert!(
+        rows.iter().any(|row| row.trim().is_empty()),
+        "wrapped continuations leave blank gutter rows"
+    );
+    assert_eq!(
+        rows.iter().filter(|row| !row.trim().is_empty()).count(),
+        5,
+        "one number per source line"
     );
 }
 
