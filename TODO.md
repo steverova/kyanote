@@ -39,7 +39,8 @@
 
 ## P2 — Knowledge management
 
-- [ ] Bases/database views over frontmatter (table, list, gallery, board).
+- [x] Bases preview: filterable notes table over the index.
+- [ ] Bases files with custom columns and list/gallery/board views.
 - [ ] Block references (`^id`) and block transclusion.
 - [ ] Note/heading embeds.
 - [x] Aliases in frontmatter.
@@ -114,4 +115,6 @@
 - [x] Global tag view with counts and click-to-search.
 - [x] Editor Cut/Copy/Paste/Select-all menu in Source and Hybrid.
 - [x] Board infinite grid, properties button, persistent stroke defaults and shape connectors.
-- [x] 127 tests passing; `fmt` and `clippy` clean.
+- [x] Board duplicate remaps connector bindings; block refs open and jump to their block.
+- [x] Bases preview: filterable notes table.
+- [x] 130 tests passing; `fmt` and `clippy` clean.

@@ -172,6 +172,8 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
 - **Local and global graph** with clickable nodes.
 - **Tags** inline in notes, with a tag panel for the current note and a global tag view with
   counts; clicking a tag searches the vault for it.
+- **Notes table (Bases preview):** filterable table over the vault with title, tags, aliases and
+  modified time; clicking a row opens the note.
 - **Pin** notes and folders: pinned items sort first and show a pin.
 - **Per-note/folder icon colors** from the context menu, stored per vault.
 

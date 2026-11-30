@@ -494,9 +494,12 @@ pub struct State {
     pub sidebar_view: SidebarView,
     pub tree_focus: bool,
     pub tree_cursor: Option<String>,
+    pub bases_open: bool,
+    pub bases_query: TextEdit,
     pub recent_notes: Vec<String>,
     pub last_note: Option<String>,
     pub start_note: Option<String>,
+    pub pending_anchor: Option<String>,
     pub pending_open: Option<PathBuf>,
     pub demo: bool,
     pub show_panel: bool,
@@ -754,9 +757,12 @@ pub fn init() -> State {
         sidebar_view: SidebarView::Files,
         tree_focus: false,
         tree_cursor: None,
+        bases_open: false,
+        bases_query: TextEdit::new(""),
         recent_notes,
         last_note,
         start_note,
+        pending_anchor: None,
         pending_open: cli_vault.or(last),
         demo: false,
         show_panel,
@@ -854,6 +860,10 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if s.history_open && ev.key == Key::Escape {
         s.close_history();
+        return true;
+    }
+    if s.bases_open && ev.key == Key::Escape {
+        s.close_bases();
         return true;
     }
     if s.table_editor.is_some() && ev.key == Key::Escape {
@@ -2283,14 +2293,29 @@ impl State {
         }
         self.board_snapshot();
         let start = self.board_cards.len();
-        for index in indices {
-            if let Some(card) = self.board_cards.get(index).cloned() {
+        let mut remap = HashMap::new();
+        for index in &indices {
+            if let Some(card) = self.board_cards.get(*index).cloned() {
                 let mut copy = card;
+                let old_id = copy.id;
                 copy.id = self.next_board_id();
                 copy.x += 24.0;
                 copy.y += 24.0;
+                remap.insert(old_id, copy.id);
                 self.board_cards.push(copy);
             }
+        }
+        for index in start..self.board_cards.len() {
+            let mut start_bind = self.board_cards[index].start_bind;
+            let mut end_bind = self.board_cards[index].end_bind;
+            if let Some((id, side)) = start_bind {
+                start_bind = Some((remap.get(&id).copied().unwrap_or(id), side));
+            }
+            if let Some((id, side)) = end_bind {
+                end_bind = Some((remap.get(&id).copied().unwrap_or(id), side));
+            }
+            self.board_cards[index].start_bind = start_bind;
+            self.board_cards[index].end_bind = end_bind;
         }
         self.board_selected = Some(start);
         self.board_extra_selected = (start + 1..self.board_cards.len()).collect();
@@ -3344,11 +3369,21 @@ hr{{border-color:#ccc}}\
     pub fn follow_link(&mut self, url: &str, tx: &mut Tx) {
         if let Some(target) = url.strip_prefix("kyanote://") {
             let target = wikilink::decode(target);
-            if let Some(path) = self.resolve(&target) {
+            let (name, anchor) = match target.split_once('#') {
+                Some((name, anchor)) => (name.trim().to_string(), Some(anchor.trim().to_string())),
+                None => (target, None),
+            };
+            let path = if name.is_empty() {
+                self.current.clone()
+            } else {
+                self.resolve(&name)
+            };
+            if let Some(path) = path {
+                self.pending_anchor = anchor;
                 self.open_note(&path, tx);
             } else {
                 self.new_tab_pending = false;
-                self.create_named(&target);
+                self.create_named(&name);
             }
             return;
         }
@@ -3356,6 +3391,28 @@ hr{{border-color:#ccc}}\
             && let Err(err) = tx.open_url(url)
         {
             self.error = Some(err.to_string());
+        }
+    }
+
+    fn jump_to_anchor(&mut self, anchor: &str, tx: &mut Tx) {
+        let text = self.editor.text.clone();
+        let position = if let Some(id) = anchor.strip_prefix('^') {
+            let needle = format!("^{id}");
+            text.find(&needle)
+                .map(|at| text[..at].rfind('\n').map(|line| line + 1).unwrap_or(0))
+        } else {
+            let wanted = anchor.trim().to_lowercase();
+            text.lines().enumerate().find_map(|(line, value)| {
+                let trimmed = value.trim_start();
+                let hashes = trimmed.chars().take_while(|c| *c == '#').count();
+                (hashes > 0 && trimmed[hashes..].trim_start().to_lowercase() == wanted)
+                    .then(|| text.split_inclusive('\n').take(line).map(str::len).sum())
+            })
+        };
+        if let Some(position) = position {
+            self.set_mode(Mode::Source);
+            self.editor.set_caret(position);
+            tx.focus_when_shown("editor", false);
         }
     }
 
@@ -4205,6 +4262,40 @@ hr{{border-color:#ccc}}\
         self.search_changed();
     }
 
+    pub fn open_bases(&mut self) {
+        self.settings_open = false;
+        self.switcher = None;
+        self.menu = None;
+        self.bases_open = true;
+    }
+
+    pub fn close_bases(&mut self) {
+        self.bases_open = false;
+    }
+
+    pub fn bases_notes(&self) -> Vec<&NoteMeta> {
+        let query = self.bases_query.text.trim().to_lowercase();
+        let mut notes: Vec<&NoteMeta> = self
+            .notes
+            .iter()
+            .filter(|note| {
+                query.is_empty()
+                    || note.title.to_lowercase().contains(&query)
+                    || note.path.to_lowercase().contains(&query)
+                    || note
+                        .tags
+                        .iter()
+                        .any(|tag| tag.to_lowercase().contains(&query))
+                    || note
+                        .aliases
+                        .iter()
+                        .any(|alias| alias.to_lowercase().contains(&query))
+            })
+            .collect();
+        notes.sort_by_key(|note| std::cmp::Reverse(note.modified));
+        notes
+    }
+
     pub fn tag_counts(&self) -> Vec<(String, usize)> {
         let mut counts: HashMap<String, usize> = HashMap::new();
         for note in &self.notes {
@@ -4685,6 +4776,9 @@ hr{{border-color:#ccc}}\
                 self.external_change = None;
                 self.save_due = None;
                 self.edit_rev = 0;
+                if let Some(anchor) = self.pending_anchor.take() {
+                    self.jump_to_anchor(&anchor, tx);
+                }
                 self.status = Status::Saved;
                 let _ = self.prefs.set("last_note", &path);
                 if let Some(root) = &self.root {
@@ -6052,6 +6146,29 @@ mod tests {
         let marks = inline_marks("a **bold** and `code`\n", 0, "#000000", "#00ff00");
         assert!(marks.iter().any(|mark| matches!(mark.mark, Mark::Bold)));
         assert!(marks.iter().any(|mark| matches!(mark.mark, Mark::Code)));
+    }
+
+    #[test]
+    fn board_duplicate_remaps_connector_bindings() {
+        let mut s = demo_state();
+        s.board_cards.truncate(2);
+        let from = State::board_anchor(&s.board_cards[0], 1);
+        let to = State::board_anchor(&s.board_cards[1], 3);
+        s.board_commit_path(vec![from, to], BoardKind::Arrow);
+        let old_shape = s.board_cards[0].id;
+        let old_target = s.board_cards[1].id;
+        let old_len = s.board_cards.len();
+        s.board_selected = Some(0);
+        s.board_extra_selected = (1..old_len).collect();
+        s.duplicate_board_selected();
+        let copy_start = old_len;
+        let copy_shape = s.board_cards[copy_start].id;
+        let copy_target = s.board_cards[copy_start + 1].id;
+        let line = s.board_cards.last().expect("copied arrow");
+        assert_ne!(line.start_bind.unwrap().0, old_shape);
+        assert_ne!(line.end_bind.unwrap().0, old_target);
+        assert_eq!(line.start_bind.unwrap().0, copy_shape);
+        assert_eq!(line.end_bind.unwrap().0, copy_target);
     }
 
     #[test]

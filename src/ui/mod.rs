@@ -8,6 +8,7 @@ use crate::motion::MicroMotion;
 use crate::state::{DragTarget, MenuTarget, State};
 use crate::theme::Palette;
 
+pub mod bases;
 pub mod board;
 pub mod command_palette;
 pub mod dialogs;

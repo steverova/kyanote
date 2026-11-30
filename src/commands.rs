@@ -17,6 +17,7 @@ pub enum CommandId {
     Settings,
     OpenTrash,
     History,
+    Bases,
     OpenVault,
     Refresh,
     ToggleMode,
@@ -125,6 +126,12 @@ impl State {
                 id: CommandId::History,
                 label: t.history.into(),
                 icon: &icons::HISTORY,
+                shortcut: "",
+            },
+            Command {
+                id: CommandId::Bases,
+                label: t.bases.into(),
+                icon: &icons::TABLE,
                 shortcut: "",
             },
             Command {
@@ -443,6 +450,7 @@ impl State {
             CommandId::Settings => self.open_settings(),
             CommandId::OpenTrash => self.open_trash(),
             CommandId::History => self.open_history(),
+            CommandId::Bases => self.open_bases(),
             CommandId::OpenVault => crate::ui::open_folder(tx, self.t().open_vault_title),
             CommandId::Refresh => self.rescan(),
             CommandId::ToggleMode => {

@@ -828,6 +828,51 @@ fn e2e_code_block_modal_inserts_a_language() {
 }
 
 #[test]
+fn e2e_bases_table_filters_and_opens_notes() {
+    let mut app = E2e::new(
+        "bases",
+        &[
+            ("A.md", "# A\n\n#uno\n"),
+            ("B.md", "---\naliases: Beta\n---\n# B\n"),
+        ],
+    );
+    app.state_mut().open_bases();
+    app.refresh();
+    assert!(app.rt().find("bases").is_some());
+    app.type_text("Beta");
+    app.refresh();
+    assert!(app.rt().find("bases-row-B.md").is_some());
+    app.click("bases-row-B.md");
+    assert_eq!(app.state().current.as_deref(), Some("B.md"));
+}
+
+#[test]
+fn e2e_block_reference_opens_and_jumps() {
+    let mut app = E2e::new(
+        "block-ref",
+        &[("A.md", "# A\n"), ("B.md", "# B\n\nTexto\n\nBloque ^abc\n")],
+    );
+    app.open_note("A.md");
+    app.rt().update(|s, tx| {
+        s.follow_link("kyanote://B.md%23%5Eabc", tx);
+    });
+    assert!(
+        app.wait(|s| s.current.as_deref() == Some("B.md") && !s.loading),
+        "the block reference opens its note"
+    );
+    let expected = app
+        .state()
+        .editor
+        .text
+        .rfind("Bloque ^abc")
+        .and_then(|at| app.state().editor.text[..at].rfind('\n'))
+        .map(|at| at + 1)
+        .unwrap();
+    assert_eq!(app.state().editor.range().0, expected);
+    assert_eq!(app.state().mode, Mode::Source);
+}
+
+#[test]
 fn e2e_board_properties_button_and_defaults() {
     let mut app = E2e::new("board-props", &[("Nota.md", "# Hola\n")]);
     app.open_note("Nota.md");

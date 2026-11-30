@@ -100,5 +100,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.history_open {
         root = root.child(ui::history::overlay(s, &p));
     }
+    if s.bases_open {
+        root = root.child(ui::bases::overlay(s, &p));
+    }
     root
 }

@@ -307,6 +307,10 @@ pub struct Strings {
     pub copy: &'static str,
     pub paste: &'static str,
     pub select_all: &'static str,
+    pub bases: &'static str,
+    pub bases_placeholder: &'static str,
+    pub modified: &'static str,
+    pub aliases: &'static str,
 }
 
 pub fn strings(lang: Lang) -> &'static Strings {
@@ -555,6 +559,10 @@ static ES: Strings = Strings {
     copy: "Copiar",
     paste: "Pegar",
     select_all: "Seleccionar todo",
+    bases: "Tabla de notas",
+    bases_placeholder: "Filtrar notas, tags o aliases…",
+    modified: "Modificado",
+    aliases: "Aliases",
 };
 
 static EN: Strings = Strings {
@@ -796,6 +804,10 @@ static EN: Strings = Strings {
     copy: "Copy",
     paste: "Paste",
     select_all: "Select all",
+    bases: "Notes table",
+    bases_placeholder: "Filter notes, tags or aliases…",
+    modified: "Modified",
+    aliases: "Aliases",
 };
 
 #[cfg(test)]
