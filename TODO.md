@@ -49,7 +49,7 @@
 - [x] Rename a tag across the vault from the tag context menu.
 - [ ] Templates with variables and folder rules.
 - [ ] Weekly/monthly notes and calendar.
-- [ ] Graph filters and groups.
+- [x] Graph filters by note title, path or tag.
 - [ ] Editable callouts and custom callout types.
 - [ ] Footnotes and math/LaTeX.
 - [ ] Stable canvas format and embeds.
@@ -119,4 +119,4 @@
 - [x] Bases preview: filterable notes table.
 - [x] Block transclusion, block-ref jumps, and app id migrated to `com.kyanote.app`.
 - [x] Source-mode Live Preview toggle and tag rename across the vault.
-- [x] 138 tests passing; `fmt` and `clippy` clean.
+- [x] 139 tests passing; `fmt` and `clippy` clean.

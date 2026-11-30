@@ -1,7 +1,9 @@
 //! A basic local/global note graph drawn with Rune's vector shapes.
 
 use rune::tok::type_;
-use rune::{Color, El, LineCap, Shape, Tx, canvas, col, el, icon, row, text};
+use rune::{
+    Color, El, LineCap, Shape, TextStyle, Tx, canvas, col, el, icon, row, text, text_input,
+};
 
 use crate::icons;
 use crate::motion::MicroMotion;
@@ -122,6 +124,17 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                         .on_press(|s: &mut State| s.graph_open = false)
                         .child(icon(&icons::CLOSE, 14.0).color(p.faint)),
                 ),
+        )
+        .child(
+            text_input(&s.graph_query, TextStyle::new(14.0, 400.0).lh(20.0))
+                .key("graph-filter")
+                .single_line()
+                .w_full()
+                .label(t.graph_filter)
+                .placeholder(t.graph_filter, p.faint)
+                .color(p.text)
+                .caret(p.accent, p.accent.alpha(0.24))
+                .on_edit(|s: &mut State| &mut s.graph_query),
         )
         .child(if count == 0 {
             el().h(H)

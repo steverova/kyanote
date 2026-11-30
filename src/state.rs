@@ -442,6 +442,7 @@ pub struct State {
     pub table_editor: Option<TableEditor>,
     pub graph_open: bool,
     pub graph_global: bool,
+    pub graph_query: TextEdit,
     pub vault_switcher: bool,
     pub vault_menu: bool,
     pub board_enabled: bool,
@@ -663,6 +664,7 @@ pub fn init() -> State {
         table_editor: None,
         graph_open: false,
         graph_global: false,
+        graph_query: TextEdit::new(""),
         vault_switcher: false,
         vault_menu: false,
         board_enabled,
@@ -2896,8 +2898,18 @@ impl State {
     }
 
     pub fn graph_nodes(&self) -> Vec<&NoteMeta> {
+        let query = self.graph_query.text.trim().to_lowercase();
+        let matches = |note: &&NoteMeta| {
+            query.is_empty()
+                || note.title.to_lowercase().contains(&query)
+                || note.path.to_lowercase().contains(&query)
+                || note
+                    .tags
+                    .iter()
+                    .any(|tag| tag.to_lowercase().contains(&query))
+        };
         if self.graph_global {
-            return self.notes.iter().take(48).collect();
+            return self.notes.iter().filter(matches).take(48).collect();
         }
         let Some(current) = self.current_meta() else {
             return Vec::new();
@@ -2913,7 +2925,11 @@ impl State {
                 nodes.push(note);
             }
         }
-        nodes
+        if query.is_empty() {
+            nodes
+        } else {
+            nodes.into_iter().filter(matches).collect()
+        }
     }
 
     fn note_title(&self) -> String {
@@ -6447,6 +6463,19 @@ mod tests {
         assert!(fuzzy_score("kn", "kyanote").is_some());
         assert!(fuzzy_score("zz", "kyanote").is_none());
         assert!(fuzzy_score("ky", "kyanote") > fuzzy_score("kn", "kyanote"));
+    }
+
+    #[test]
+    fn graph_filters_by_title_or_tag() {
+        let mut s = demo_state();
+        s.notes = vec![note("Idea.md", "#idea"), note("Otra.md", "#otro")];
+        s.current = Some("Idea.md".into());
+        s.graph_global = true;
+        s.graph_query = TextEdit::new("otro");
+        let nodes: Vec<&str> = s.graph_nodes().iter().map(|n| n.path.as_str()).collect();
+        assert_eq!(nodes, ["Otra.md"]);
+        s.graph_query = TextEdit::new("");
+        assert_eq!(s.graph_nodes().len(), 2);
     }
 
     #[test]
