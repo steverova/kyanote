@@ -29,7 +29,7 @@ The AppImage can be run directly. To register it in the desktop menu/dock, use
 An AppImage shows its icon in the file manager, but **the window it opens does not inherit that
 icon automatically**. On GNOME/Wayland the compositor associates the window with an installed
 `.desktop` entry, not with the embedded icon. The app declares
-`StartupWMClass=dev.kyanote.app`, so the window of the AppImage matches that entry; note that the
+`StartupWMClass=com.kyanote.app`, so the window of the AppImage matches that entry; note that the
 `Exec` line of the `.desktop` file points to `kyanote`, not to the AppImage.
 
 On X11 the window icon (`_NET_WM_ICON`) is used directly; KDE/Wayland also supports
@@ -38,12 +38,12 @@ On X11 the window icon (`_NET_WM_ICON`) is used directly; KDE/Wayland also suppo
 ### The icon changed in the app grid but not in the dock (GNOME)
 
 On GNOME/Wayland the dock does not read the window's embedded icon. It resolves the icon by
-`app id` (`dev.kyanote.app`) through the `.desktop` entry and caches the texture for the GNOME
+`app id` (`com.kyanote.app`) through the `.desktop` entry and caches the texture for the GNOME
 Shell session. Replacing the PNG updates the app grid, but the dock can keep showing the previous
 icon until the session restarts. Check that the entry points to the new PNG:
 
 ```sh
-grep '^Icon=' ~/.local/share/applications/dev.kyanote.app.desktop
+grep '^Icon=' ~/.local/share/applications/com.kyanote.app.desktop
 ```
 
 If the path is correct and the file already has the new icon, log out and back in (on Wayland,

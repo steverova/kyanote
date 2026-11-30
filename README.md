@@ -131,6 +131,9 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
   the same toolbar targeting the active block. Inside the active block, non-active lines hide
   inline markers and keep bold/italic/code styling, while the caret line shows the raw Markdown.
   Tables open **inline** in the block as a cell grid, not in a modal or raw pipes.
+- **Live Preview in Source mode:** headings, bold, italic, strike, code, highlight, and wikilinks
+  render inline; syntax markers hide on every line except the one with the caret. Toggle it in
+  Settings.
 - **Split preview:** open a live rendered pane beside the Source editor.
 - **Obsidian-like table insertion:** the table command inserts a standalone 2×2 GFM table and
   places the caret in the first header cell. Tab / Shift+Tab move between cells and add a row from
@@ -148,6 +151,8 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
 - **Wikilinks** with navigation, missing-note creation, and a **backlinks** panel.
 - **Aliases** from frontmatter (`aliases: Home, Inicio`) resolve in wikilinks, the switcher,
   backlinks and outgoing links.
+- **Block references:** `[[Note#^id]]` opens the note and jumps to the block;
+  `![[Note#^id]]` renders that block inline (transclusion).
 - **External links and images open in your browser.** Clicking `http(s)` or `mailto` links in
   preview uses the system opener, and external images do the same. Right-click a selection in
   preview to copy it.
@@ -171,7 +176,7 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
 - **Back/forward history** (`⌘[` / `⌘]`) and toolbar arrows.
 - **Local and global graph** with clickable nodes.
 - **Tags** inline in notes, with a tag panel for the current note and a global tag view with
-  counts; clicking a tag searches the vault for it.
+  counts; clicking a tag searches the vault for it, right-clicking renames it everywhere.
 - **Notes table (Bases preview):** filterable table over the vault with title, tags, aliases and
   modified time; clicking a row opens the note.
 - **Pin** notes and folders: pinned items sort first and show a pin.
@@ -203,7 +208,7 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
 - Official [Lucide](https://lucide.dev) icons via `lucide-static-svg` (MIT/ISC).
 - **Single instance:** launching again focuses the existing window; `--new-instance` opens
   another one.
-- Window icon and `.desktop` integration on Linux (`app id` `dev.kyanote.app`).
+- Window icon and `.desktop` integration on Linux (`app id` `com.kyanote.app`).
 
 ## Keyboard shortcuts
 
@@ -391,7 +396,8 @@ and inserts blank rows under soft wraps, keeping numbers aligned to source lines
 - No telemetry and no network calls unless you add a remote image to a note.
 - No account, sync service, or proprietary format. A vault can be copied, backed up, or edited by
   any Markdown tool.
-- Settings are stored with `rune::prefs::Prefs` under the app id `dev.kyanote.app`.
+- Settings are stored with `rune::prefs::Prefs` under the app id `com.kyanote.app`. On the first
+  run, settings from the old `dev.kyanote.app` id are migrated automatically.
 - The vault's `.kyanote/` folder holds only rebuildable or recovery data: the index cache, trash,
   and version snapshots. Deleting it never deletes notes.
 - Deleting the app does not delete your vault.

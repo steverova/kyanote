@@ -22,6 +22,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         MenuTarget::Sidebar => 190.0,
         MenuTarget::Actions => 150.0,
         MenuTarget::Selection(_) => 170.0,
+        MenuTarget::Tag(_) => 120.0,
         MenuTarget::Editor => 180.0,
     };
     let x = menu.x.clamp(8.0, (view_w - width - 8.0).max(8.0));
@@ -241,6 +242,30 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
             panel = panel.child(separator(p, &mut separator_index));
             panel = panel.child(color_label(p, t));
             panel = panel.child(color_row(s, p, dark, path));
+        }
+        MenuTarget::Tag(tag) => {
+            panel = panel.child(heading(p, &format!("#{tag}")));
+            let selected = tag.clone();
+            panel = panel.child(item(
+                "ctx-tag-rename",
+                &icons::PENCIL,
+                t.rename,
+                p,
+                false,
+                move |s, _| s.start_tag_rename(&selected),
+            ));
+            let selected = tag.clone();
+            panel = panel.child(item(
+                "ctx-tag-filter",
+                &icons::SEARCH,
+                t.search,
+                p,
+                false,
+                move |s, _| {
+                    s.menu = None;
+                    s.search_tag(&selected);
+                },
+            ));
         }
         MenuTarget::Editor => {
             panel = panel.child(heading(p, t.editor));

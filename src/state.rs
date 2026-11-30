@@ -13,6 +13,32 @@ use crate::theme::ACCENT_COUNT;
 use crate::vault::{Command, Event, HistoryEntry, NoteMeta, SearchHit, TrashEntry, VaultIo};
 use crate::wikilink;
 
+pub const APP_ID: &str = "com.kyanote.app";
+#[cfg_attr(test, allow(dead_code))]
+const LEGACY_APP_ID: &str = "dev.kyanote.app";
+
+fn open_prefs() -> Prefs {
+    #[cfg(test)]
+    {
+        Prefs::memory()
+    }
+    #[cfg(not(test))]
+    {
+        let mut prefs = Prefs::open(APP_ID);
+        if prefs.path().is_none_or(|path| !path.exists())
+            && let Some(legacy) = Prefs::open(LEGACY_APP_ID).path()
+            && let Ok(bytes) = std::fs::read(legacy)
+            && let Ok(values) =
+                serde_json::from_slice::<BTreeMap<String, serde_json::Value>>(&bytes)
+        {
+            for (key, value) in values {
+                let _ = prefs.set(&key, &value);
+            }
+        }
+        prefs
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Source,
@@ -324,6 +350,7 @@ pub enum MenuTarget {
     Sidebar,
     Actions,
     Selection(String),
+    Tag(String),
     Editor,
 }
 
@@ -334,6 +361,11 @@ pub struct ContextMenu {
 }
 
 pub struct RenameDialog {
+    pub from: String,
+    pub value: TextEdit,
+}
+
+pub struct TagRename {
     pub from: String,
     pub value: TextEdit,
 }
@@ -366,6 +398,7 @@ pub struct State {
     pub io: VaultIo,
     pub image_cache: Option<ImageCache>,
     pub images: HashMap<String, NoteImage>,
+    pub embeds: HashMap<String, String>,
     pub prefs: Prefs,
     pub root: Option<PathBuf>,
     pub notes: Vec<NoteMeta>,
@@ -378,6 +411,7 @@ pub struct State {
     pub dirty: bool,
     pub external_change: Option<String>,
     pub scroll_live: Live<f32>,
+    live_line: Option<usize>,
     highlight_due: Option<Instant>,
     save_due: Option<Instant>,
     pub edit_rev: u64,
@@ -460,6 +494,7 @@ pub struct State {
     pub font_query: TextEdit,
     pub editor_size: f32,
     pub line_numbers: bool,
+    pub live_source: bool,
     /// The gutter when line numbers and wrapping are both on: one row per visual line, with
     /// blanks under wrapped continuations so the next number stays on its source line.
     pub gutter_text: String,
@@ -483,6 +518,7 @@ pub struct State {
     pub new_folder: Option<NewFolder>,
     pub menu: Option<ContextMenu>,
     pub rename: Option<RenameDialog>,
+    pub tag_rename: Option<TagRename>,
     pub tabs: Vec<String>,
     pub active_tab: usize,
     pub parked: HashMap<String, ParkedTab>,
@@ -515,18 +551,12 @@ fn rich_editor(text: impl Into<String>) -> TextEdit {
 }
 
 pub fn quick_capture_shortcut_enabled() -> bool {
-    #[cfg(test)]
-    let prefs = Prefs::memory();
-    #[cfg(not(test))]
-    let prefs = Prefs::open("dev.kyanote.app");
+    let prefs = open_prefs();
     prefs.get::<bool>("quick_capture_shortcut").unwrap_or(false)
 }
 
 pub fn init() -> State {
-    #[cfg(test)]
-    let prefs = Prefs::memory();
-    #[cfg(not(test))]
-    let prefs = Prefs::open("dev.kyanote.app");
+    let prefs = open_prefs();
 
     let lang_setting = LangSetting::from_pref(prefs.get::<String>("language").as_deref());
     let theme_setting = ThemeSetting::from_pref(prefs.get::<String>("theme").as_deref());
@@ -539,6 +569,7 @@ pub fn init() -> State {
         .get::<String>("editor_font_name")
         .filter(|name| !name.trim().is_empty());
     let line_numbers = prefs.get::<bool>("line_numbers").unwrap_or(true);
+    let live_source = prefs.get::<bool>("live_source").unwrap_or(true);
     let wrap_lines = prefs.get::<bool>("wrap_lines").unwrap_or(!line_numbers);
     let readable_width = prefs.get::<bool>("readable_width").unwrap_or(true);
     let window_controls_inside = prefs.get::<bool>("window_controls_inside").unwrap_or(true);
@@ -584,6 +615,7 @@ pub fn init() -> State {
         io: VaultIo::new(),
         image_cache: None,
         images: HashMap::new(),
+        embeds: HashMap::new(),
         prefs,
         root: None,
         notes: Vec::new(),
@@ -596,6 +628,7 @@ pub fn init() -> State {
         dirty: false,
         external_change: None,
         scroll_live: Live::new(0.0),
+        live_line: None,
         highlight_due: None,
         save_due: None,
         edit_rev: 0,
@@ -725,6 +758,7 @@ pub fn init() -> State {
         font_query: TextEdit::new(""),
         editor_size,
         line_numbers,
+        live_source,
         gutter_text: String::new(),
         gutter_ys: Vec::new(),
         gutter_baseline: None,
@@ -746,6 +780,7 @@ pub fn init() -> State {
         new_folder: None,
         menu: None,
         rename: None,
+        tag_rename: None,
         tabs: Vec::new(),
         active_tab: 0,
         parked: HashMap::new(),
@@ -821,6 +856,7 @@ pub fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
         s.highlight_due = None;
         s.highlight_editor();
         s.request_images();
+        s.request_embeds();
         changed = true;
     }
     if s.gutter_dirty
@@ -900,9 +936,11 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             _ => {}
         }
     }
-    if s.rename.is_some() || s.confirm.is_some() || s.new_folder.is_some() {
+    if s.rename.is_some() || s.confirm.is_some() || s.new_folder.is_some() || s.tag_rename.is_some()
+    {
         if ev.key == Key::Escape {
             s.rename = None;
+            s.tag_rename = None;
             s.confirm = None;
             s.new_folder = None;
             s.font_picker = false;
@@ -1300,6 +1338,13 @@ impl State {
         self.wrap_lines = !self.wrap_lines;
         self.invalidate_gutter();
         let _ = self.prefs.set("wrap_lines", &self.wrap_lines);
+    }
+
+    pub fn toggle_live_source(&mut self) {
+        self.live_source = !self.live_source;
+        self.live_line = None;
+        self.highlight_editor();
+        let _ = self.prefs.set("live_source", &self.live_source);
     }
 
     /// Forget the wrapped gutter after the editor text or its layout changes. The next view
@@ -3008,6 +3053,10 @@ hr{{border-color:#ccc}}\
                 self.table_editor = None;
             }
         }
+        if mode == Mode::Source {
+            self.live_line = None;
+            self.highlight_editor();
+        }
     }
 
     pub fn activate_hybrid(&mut self, index: usize, range: std::ops::Range<usize>, tx: &mut Tx) {
@@ -3338,6 +3387,32 @@ hr{{border-color:#ccc}}\
         self.io.send(Command::CreateFolder {
             parent: folder.parent,
             name,
+        });
+    }
+
+    pub fn start_tag_rename(&mut self, tag: &str) {
+        self.menu = None;
+        let name = tag.trim_start_matches('#').to_string();
+        let mut input = TextEdit::new(&name);
+        input.set_caret(name.len());
+        self.tag_rename = Some(TagRename {
+            from: name,
+            value: input,
+        });
+    }
+
+    pub fn submit_tag_rename(&mut self) {
+        let Some(dialog) = self.tag_rename.take() else {
+            return;
+        };
+        let to = dialog.value.text.trim().trim_start_matches('#').to_string();
+        if to.is_empty() || to == dialog.from || to.contains(char::is_whitespace) {
+            return;
+        }
+        self.status = Status::Replacing;
+        self.io.send(Command::RenameTag {
+            from: dialog.from,
+            to,
         });
     }
 
@@ -3949,7 +4024,7 @@ hr{{border-color:#ccc}}\
         let dark = self.dark(self.system_dark.get());
         let theme = rune_kit::syntax::SyntaxTheme::neutral(dark);
         let highlights = rune_kit::syntax::highlight(Some("markdown"), &text);
-        let marks: Vec<MarkRange> = highlights
+        let mut marks: Vec<MarkRange> = highlights
             .iter()
             .filter(|(range, _)| range.start < range.end && range.end <= text.len())
             .map(|(range, paint)| {
@@ -3957,7 +4032,24 @@ hr{{border-color:#ccc}}\
                 MarkRange::new(range.clone(), Mark::Color(hex[..7].to_string()))
             })
             .collect();
+        if self.mode == Mode::Source && self.live_source {
+            let p = crate::theme::palette(dark, self.accent);
+            let background = p.editor.hex();
+            let accent = p.accent.hex();
+            marks.extend(inline_marks(
+                &text,
+                self.editor.range().0,
+                &background[..7],
+                &accent[..7],
+            ));
+        }
         self.editor.set_marks(marks);
+        if self.mode == Mode::Source {
+            let caret = self.editor.range().0.min(self.editor.text.len());
+            self.live_line = Some(self.editor.text[..caret].matches('\n').count());
+        } else {
+            self.live_line = None;
+        }
     }
 
     pub fn on_text_changed(&mut self) {
@@ -3987,6 +4079,18 @@ hr{{border-color:#ccc}}\
             text: self.editor.text.clone(),
             rev: self.edit_rev,
         });
+    }
+
+    /// Re-run live-preview marks when the caret moves to another source line.
+    pub fn caret_moved(&mut self) {
+        if self.mode == Mode::Source {
+            let caret = self.editor.range().0.min(self.editor.text.len());
+            let line = self.editor.text[..caret].matches('\n').count();
+            if self.live_line != Some(line) {
+                self.highlight_editor();
+            }
+        }
+        self.refresh_link_popup();
     }
 
     pub fn refresh_link_popup(&mut self) {
@@ -4116,6 +4220,18 @@ hr{{border-color:#ccc}}\
         });
         self.on_text_changed();
         tx.focus("editor", false);
+    }
+
+    pub fn request_embeds(&mut self) {
+        for (target, _) in wikilink::block_embeds(&self.editor.text) {
+            let Some(path) = self.resolve(&target) else {
+                continue;
+            };
+            if !self.embeds.contains_key(&path) {
+                self.embeds.insert(path.clone(), String::new());
+                self.io.send(Command::ReadEmbed { path });
+            }
+        }
     }
 
     pub fn request_images(&mut self) {
@@ -4787,6 +4903,7 @@ hr{{border-color:#ccc}}\
                         .set(&format!("last_note:{}", root.display()), &path);
                 }
                 self.request_images();
+                self.request_embeds();
                 tx.set_title(format!(
                     "{} — Kyanote",
                     path.rsplit('/').next().unwrap_or(&path)
@@ -4921,6 +5038,9 @@ hr{{border-color:#ccc}}\
                 {
                     split.text = text;
                 }
+            }
+            Event::EmbedLoaded { path, text } => {
+                self.embeds.insert(path, text);
             }
             Event::Captured { path } => {
                 self.status = Status::Captured;
@@ -5077,7 +5197,7 @@ pub fn cli_target() -> Option<(PathBuf, String)> {
     if !file.is_file() {
         return None;
     }
-    let prefs = Prefs::open("dev.kyanote.app");
+    let prefs = open_prefs();
     if let Some(vault) = prefs
         .get::<String>("last_vault")
         .map(PathBuf::from)
@@ -5325,6 +5445,7 @@ fn welcome_en_scene(s: &mut State) {
 fn source_scene(s: &mut State) {
     demo(s);
     s.mode = Mode::Source;
+    s.highlight_editor();
 }
 
 fn source_en_scene(s: &mut State) {
@@ -5332,6 +5453,7 @@ fn source_en_scene(s: &mut State) {
     s.mode = Mode::Source;
     s.wrap_lines = true;
     s.invalidate_gutter();
+    s.highlight_editor();
 }
 
 fn switcher_scene(s: &mut State) {
@@ -5814,26 +5936,33 @@ fn inline_marks(text: &str, caret: usize, background: &str, accent: &str) -> Vec
         if !fence {
             let hashes = body.chars().take_while(|c| *c == '#').count();
             if hashes > 0 && hashes <= 6 && body[hashes..].starts_with(' ') {
+                out.push(MarkRange::new(
+                    offset..offset + body.len(),
+                    Mark::Color(accent.to_string()),
+                ));
+                out.push(MarkRange::new(offset..offset + body.len(), Mark::Bold));
                 if !active {
                     out.push(MarkRange::new(
                         offset..offset + hashes + 1,
                         Mark::Color(background.to_string()),
                     ));
                 }
-                out.push(MarkRange::new(
-                    offset..offset + body.len(),
-                    Mark::Color(accent.to_string()),
-                ));
-                out.push(MarkRange::new(offset..offset + body.len(), Mark::Bold));
             }
-            inline_spans(body, offset, active, background, &mut out);
+            inline_spans(body, offset, active, background, accent, &mut out);
         }
         offset += line.len();
     }
     out
 }
 
-fn inline_spans(line: &str, base: usize, active: bool, background: &str, out: &mut Vec<MarkRange>) {
+fn inline_spans(
+    line: &str,
+    base: usize,
+    active: bool,
+    background: &str,
+    accent: &str,
+    out: &mut Vec<MarkRange>,
+) {
     let hide = |range: std::ops::Range<usize>, out: &mut Vec<MarkRange>| {
         if !active {
             out.push(MarkRange::new(range, Mark::Color(background.to_string())));
@@ -5842,6 +5971,45 @@ fn inline_spans(line: &str, base: usize, active: bool, background: &str, out: &m
     let mut i = 0;
     while i < line.len() {
         let rest = &line[i..];
+        if let Some(after) = rest.strip_prefix("[[")
+            && let Some(end) = after.find("]]")
+        {
+            let start = i + 2;
+            let finish = start + end;
+            if finish > start {
+                hide(base + i..base + start, out);
+                hide(base + finish..base + finish + 2, out);
+                // Show only the target or alias, coloured like a link.
+                let inner = &line[start..finish];
+                let label_start = inner.find('|').map(|at| start + at + 1).unwrap_or(start);
+                if label_start > start {
+                    hide(base + start..base + label_start, out);
+                }
+                out.push(MarkRange::new(
+                    base + label_start..base + finish,
+                    Mark::Color(accent.to_string()),
+                ));
+            }
+            i = finish + 2;
+            continue;
+        }
+        if let Some(after) = rest.strip_prefix("==")
+            && let Some(end) = after.find("==")
+        {
+            let start = i + 2;
+            let finish = start + end;
+            if finish > start {
+                hide(base + i..base + start, out);
+                hide(base + finish..base + finish + 2, out);
+                out.push(MarkRange::new(
+                    base + start..base + finish,
+                    Mark::Color(accent.to_string()),
+                ));
+                out.push(MarkRange::new(base + start..base + finish, Mark::Bold));
+            }
+            i = finish + 2;
+            continue;
+        }
         if let Some(after) = rest.strip_prefix("**")
             && let Some(end) = after.find("**")
         {

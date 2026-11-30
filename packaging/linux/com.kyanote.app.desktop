@@ -9,4 +9,4 @@ Terminal=false
 Categories=Office;TextEditor;
 MimeType=text/markdown;x-scheme-handler/kyanote;
 Keywords=notes;markdown;vault;obsidian;
-StartupWMClass=dev.kyanote.app
+StartupWMClass=com.kyanote.app

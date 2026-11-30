@@ -364,7 +364,7 @@ fn source(s: &State, p: &Palette) -> El {
                 .image()
                 .is_some_and(|image| s.paste_image(image.png().to_vec()))
         })
-        .on_input_selection(|s: &mut State, _: &mut Tx| s.refresh_link_popup())
+        .on_input_selection(|s: &mut State, _: &mut Tx| s.caret_moved())
         .on_secondary_press(|s: &mut State, press, _: &mut Tx| {
             s.open_menu(press.x, press.y, MenuTarget::Editor);
         })

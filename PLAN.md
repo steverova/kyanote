@@ -135,7 +135,7 @@ MyVault/
 - **In-memory index per note:** title, path, mtime, tags, outgoing links, headings, size, excerpt.
   Rebuilt on scan; there is no required on-disk database.
 - **Atomic writes:** temporary file + rename, never a half-written note.
-- **Settings** live in `rune::prefs::Prefs` keyed by the app id `dev.kyanote.app`, outside the
+- **Settings** live in `rune::prefs::Prefs` keyed by the app id `com.kyanote.app`, outside the
   vault. The vault folder contains only notes and attachments.
 - Deleting any app metadata does not lose notes.
 

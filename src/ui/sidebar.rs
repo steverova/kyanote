@@ -384,6 +384,7 @@ fn tags_view(s: &State, p: &Palette, t: &crate::i18n::Strings) -> El {
     }
     for (tag, count) in tags {
         let selected = tag.clone();
+        let menu_tag = tag.clone();
         list = list.child(
             row()
                 .key(format!("tag-view-{tag}"))
@@ -398,6 +399,13 @@ fn tags_view(s: &State, p: &Palette, t: &crate::i18n::Strings) -> El {
                 .radius(5.0)
                 .hover(p.hover)
                 .on_press(move |s: &mut State| s.search_tag(&selected))
+                .on_secondary_press(move |s: &mut State, press, _| {
+                    s.open_menu(
+                        press.x,
+                        press.y,
+                        crate::state::MenuTarget::Tag(menu_tag.clone()),
+                    );
+                })
                 .child(icon(&icons::TAG, 13.0).color(p.faint))
                 .child(
                     text(format!("#{tag}"))

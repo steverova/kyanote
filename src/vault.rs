@@ -180,6 +180,9 @@ pub enum Command {
     ReadSplit {
         path: String,
     },
+    ReadEmbed {
+        path: String,
+    },
     SaveBoard {
         path: PathBuf,
         text: String,
@@ -194,6 +197,10 @@ pub enum Command {
     ReplaceAll {
         query: String,
         replacement: String,
+    },
+    RenameTag {
+        from: String,
+        to: String,
     },
     ListTrash,
     RestoreTrash {
@@ -254,6 +261,10 @@ pub enum Event {
         path: String,
     },
     SplitLoaded {
+        path: String,
+        text: String,
+    },
+    EmbedLoaded {
         path: String,
         text: String,
     },
@@ -648,6 +659,17 @@ fn handle(
             Ok(text) => emit(events, wake, Event::SplitLoaded { path, text }),
             Err(err) => emit(events, wake, Event::Error(err)),
         },
+        Command::ReadEmbed { path } => match read_note(root.as_deref(), &path) {
+            Ok(text) => emit(events, wake, Event::EmbedLoaded { path, text }),
+            Err(_) => emit(
+                events,
+                wake,
+                Event::EmbedLoaded {
+                    path,
+                    text: String::new(),
+                },
+            ),
+        },
         Command::SaveBoard { path, text } => {
             if let Some(parent) = path.parent()
                 && let Err(err) = fs::create_dir_all(parent)
@@ -702,6 +724,10 @@ fn handle(
                 Err(err) => emit(events, wake, Event::Error(err)),
             }
         }
+        Command::RenameTag { from, to } => match rename_tag(root.as_deref(), &from, &to) {
+            Ok((count, paths)) => emit(events, wake, Event::Replaced { count, paths }),
+            Err(err) => emit(events, wake, Event::Error(err)),
+        },
         Command::Write { path, text, rev } => *pending = Some((path, text, rev)),
         Command::ExternalChange { .. } | Command::Shutdown => {}
     }
@@ -1825,6 +1851,160 @@ fn replace_all(
     Ok((count, paths))
 }
 
+fn rename_tag(root: Option<&Path>, from: &str, to: &str) -> Result<(usize, Vec<String>), String> {
+    let root = root.ok_or_else(|| "No hay un vault abierto".to_string())?;
+    let from = from.trim().trim_start_matches('#');
+    let to = to.trim().trim_start_matches('#');
+    if from.is_empty() || to.is_empty() || from == to {
+        return Ok((0, Vec::new()));
+    }
+    let notes = scan(root);
+    let mut count = 0;
+    let mut paths = Vec::new();
+    for note in notes {
+        let full = root.join(note.path.replace('/', std::path::MAIN_SEPARATOR_STR));
+        let Ok(bytes) = fs::read(&full) else { continue };
+        let text = String::from_utf8_lossy(&bytes);
+        let (next, found) = rename_tag_text(&text, from, to);
+        if found > 0 {
+            fs::write(&full, next)
+                .map_err(|err| format!("No se pudo escribir {}: {err}", full.display()))?;
+            count += found;
+            paths.push(note.path);
+        }
+    }
+    Ok((count, paths))
+}
+
+fn rename_tag_text(text: &str, from: &str, to: &str) -> (String, usize) {
+    if from.is_empty() || from == to {
+        return (text.to_string(), 0);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut count = 0;
+    let mut fence = false;
+    let mut frontmatter = text.starts_with("---");
+    let mut frontmatter_done = !frontmatter;
+    let mut in_tags = false;
+    for (index, line) in text.split_inclusive('\n').enumerate() {
+        let trimmed = line.trim_end_matches(['\n', '\r']);
+        let is_delimiter = trimmed.trim() == "---";
+        if frontmatter && !frontmatter_done && is_delimiter {
+            out.push_str(line);
+            if index > 0 {
+                frontmatter_done = true;
+                frontmatter = false;
+            }
+            continue;
+        }
+        if frontmatter && !frontmatter_done {
+            let lower = trimmed.to_lowercase();
+            if lower.starts_with("tags:") || lower.starts_with("tag:") {
+                in_tags = true;
+                let colon = trimmed.find(':').unwrap_or(trimmed.len());
+                let (next, found) = replace_tag_tokens(&trimmed[colon + 1..], from, to);
+                out.push_str(&trimmed[..=colon]);
+                out.push_str(&next);
+                out.push_str(&line[trimmed.len()..]);
+                count += found;
+                continue;
+            }
+            if in_tags && trimmed.trim_start().starts_with("- ") {
+                let indent = trimmed.len() - trimmed.trim_start().len();
+                let value = trimmed.trim_start()[2..].trim();
+                if value == from || value == format!("#{from}") {
+                    out.push_str(&trimmed[..indent]);
+                    out.push_str("- ");
+                    if value.starts_with('#') {
+                        out.push('#');
+                        out.push_str(to);
+                    } else {
+                        out.push_str(to);
+                    }
+                    out.push_str(&line[trimmed.len()..]);
+                    count += 1;
+                    continue;
+                }
+            } else if in_tags && !trimmed.trim().is_empty() && !trimmed.starts_with(' ') {
+                in_tags = false;
+            }
+            out.push_str(line);
+            continue;
+        }
+        let starts_fence =
+            trimmed.trim_start().starts_with("```") || trimmed.trim_start().starts_with("~~~");
+        if starts_fence {
+            fence = !fence;
+            out.push_str(line);
+            continue;
+        }
+        if fence {
+            out.push_str(line);
+            continue;
+        }
+        let (next, found) = replace_inline_tags(trimmed, from, to);
+        out.push_str(&next);
+        out.push_str(&line[trimmed.len()..]);
+        count += found;
+    }
+    (out, count)
+}
+
+fn replace_tag_tokens(line: &str, from: &str, to: &str) -> (String, usize) {
+    let mut out = String::with_capacity(line.len());
+    let mut count = 0;
+    let mut token = String::new();
+    fn flush(token: &mut String, out: &mut String, count: &mut usize, from: &str, to: &str) {
+        let value = token.trim();
+        let bare = value.trim_matches(['[', ']', '"', '\'', ',']);
+        let matched = bare == from || bare == format!("#{from}");
+        if matched {
+            out.push_str(&token.replace(from, to));
+            *count += 1;
+        } else {
+            out.push_str(token);
+        }
+        token.clear();
+    }
+    for ch in line.chars() {
+        if ch == ',' {
+            flush(&mut token, &mut out, &mut count, from, to);
+            out.push(ch);
+        } else {
+            token.push(ch);
+        }
+    }
+    flush(&mut token, &mut out, &mut count, from, to);
+    (out, count)
+}
+
+fn replace_inline_tags(line: &str, from: &str, to: &str) -> (String, usize) {
+    let mut out = String::with_capacity(line.len());
+    let mut count = 0;
+    let mut i = 0;
+    while i < line.len() {
+        if line[i..].starts_with('#') && !line[..i].ends_with('\\') {
+            let rest = &line[i + 1..];
+            if let Some(after_tag) = rest.strip_prefix(from) {
+                let after = after_tag.chars().next();
+                let boundary = after
+                    .is_none_or(|c| !(c.is_alphanumeric() || c == '_' || c == '-' || c == '/'));
+                if boundary {
+                    out.push('#');
+                    out.push_str(to);
+                    i += 1 + from.len();
+                    count += 1;
+                    continue;
+                }
+            }
+        }
+        let ch = line[i..].chars().next().expect("in bounds");
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    (out, count)
+}
+
 fn replace_text(text: &str, needle: &str, replacement: &str) -> (String, usize) {
     if needle.is_empty() {
         return (text.to_string(), 0);
@@ -1924,6 +2104,19 @@ mod tests {
 
         drop(io);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn renames_tags_inline_and_in_frontmatter() {
+        let text = "---\ntags: [uno, dos]\n---\n# uno\n\nTexto #uno y #unos #dos.\n";
+        let (next, count) = rename_tag_text(text, "uno", "final");
+        assert_eq!(count, 2, "frontmatter and the standalone inline tag");
+        assert!(next.contains("tags: [final, dos]"), "{next:?}");
+        assert!(next.contains("# uno"), "headings are not tags");
+        assert!(next.contains("Texto #final y #unos #dos."));
+        let (again, none) = rename_tag_text(&next, "final", "final");
+        assert_eq!(none, 0);
+        assert_eq!(again, next);
     }
 
     #[test]

@@ -24,7 +24,7 @@
 - [ ] Tabs: drag to reorder and move into split panes.
 - [x] External-change conflict banner.
 - [x] Hybrid live preview: active line raw, other lines hide inline syntax and keep styling.
-- [ ] True whole-document Live Preview outside Hybrid blocks.
+- [x] Source-mode Live Preview: markers hide off the caret line, headings and inline styles render.
 
 ## P1 — Data trust
 
@@ -41,12 +41,12 @@
 
 - [x] Bases preview: filterable notes table over the index.
 - [ ] Bases files with custom columns and list/gallery/board views.
-- [ ] Block references (`^id`) and block transclusion.
-- [ ] Note/heading embeds.
+- [x] Block references (`[[Note#^id]]`) and block transclusion (`![[Note#^id]]`).
+- [ ] Note/heading embeds (`![[Note]]`, `![[Note#Heading]]`).
 - [x] Aliases in frontmatter.
 - [ ] Backlinks with context and unlinked mentions.
 - [x] Global tag view with counts and click-to-search.
-- [ ] Rename a tag across the vault.
+- [x] Rename a tag across the vault from the tag context menu.
 - [ ] Templates with variables and folder rules.
 - [ ] Weekly/monthly notes and calendar.
 - [ ] Graph filters and groups.
@@ -117,4 +117,6 @@
 - [x] Board infinite grid, properties button, persistent stroke defaults and shape connectors.
 - [x] Board duplicate remaps connector bindings; block refs open and jump to their block.
 - [x] Bases preview: filterable notes table.
-- [x] 130 tests passing; `fmt` and `clippy` clean.
+- [x] Block transclusion, block-ref jumps, and app id migrated to `com.kyanote.app`.
+- [x] Source-mode Live Preview toggle and tag rename across the vault.
+- [x] 135 tests passing; `fmt` and `clippy` clean.

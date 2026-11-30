@@ -67,6 +67,68 @@ pub fn rename(s: &State, p: &Palette) -> El {
     layer("rename-layer", panel)
 }
 
+pub fn tag_rename(s: &State, p: &Palette) -> El {
+    let Some(dialog) = &s.tag_rename else {
+        return el();
+    };
+    let t = s.t();
+    let field = text_input(&dialog.value, TextStyle::new(15.0, 400.0).lh(21.0))
+        .key("tag-rename-input")
+        .autofocus()
+        .single_line()
+        .w_full()
+        .label(t.rename_tag)
+        .color(p.text)
+        .caret(p.accent, p.accent.alpha(0.24))
+        .on_edit(|s: &mut State| &mut s.tag_rename.as_mut().expect("tag rename open").value)
+        .on_submit(|s: &mut State, _: &mut Tx| s.submit_tag_rename());
+
+    let panel = col()
+        .key("tag-rename-dialog")
+        .w(440.0)
+        .gap(10.0)
+        .padding(18.0)
+        .radius(12.0)
+        .fill(p.card)
+        .border(1.0, p.border)
+        .shadow(24.0, 50.0, rune::Color::BLACK.alpha(0.38))
+        .micro_dialog()
+        .child(text(t.rename_tag).font(type_::TITLE).color(p.text))
+        .child(
+            text(format!("#{} → #", dialog.from))
+                .font(type_::SECTION)
+                .color(p.faint)
+                .wrap(),
+        )
+        .child(el().py(2.0).child(field))
+        .child(
+            row()
+                .w_full()
+                .justify_end()
+                .gap(8.0)
+                .child(button(
+                    "tag-rename-cancel",
+                    t.cancel,
+                    p,
+                    ButtonKind::Secondary,
+                    |s: &mut State, _| {
+                        s.tag_rename = None;
+                    },
+                ))
+                .child(button(
+                    "tag-rename-submit",
+                    t.rename,
+                    p,
+                    ButtonKind::Primary,
+                    |s: &mut State, _| {
+                        s.submit_tag_rename();
+                    },
+                )),
+        );
+
+    layer("tag-rename-layer", panel)
+}
+
 pub fn new_folder(s: &State, p: &Palette) -> El {
     let Some(dialog) = &s.new_folder else {
         return el();

@@ -13,7 +13,8 @@ cargo build --release
 
 install -Dm755 target/release/note-app "$BIN_DIR/kyanote"
 install -Dm644 assets/kyanote-crystal-icon.png "$ICON_DIR/kyanote.png"
-install -Dm644 packaging/linux/dev.kyanote.app.desktop "$APP_DIR/dev.kyanote.app.desktop"
+install -Dm644 packaging/linux/com.kyanote.app.desktop "$APP_DIR/com.kyanote.app.desktop"
+rm -f "$APP_DIR/dev.kyanote.app.desktop"
 
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true

@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 NAME="Kyanote"
-APP_ID="dev.kyanote.app"
+APP_ID="com.kyanote.app"
 OUT="dist/${NAME}-x86_64.AppImage"
 APP="target/appimage"
 APPDIR="$APP/AppDir"
@@ -21,8 +21,8 @@ mkdir -p \
   "$APPDIR/usr/share/icons/hicolor/1024x1024/apps"
 
 install -m755 target/release/note-app "$APPDIR/usr/bin/kyanote"
-install -m644 packaging/linux/dev.kyanote.app.desktop "$APPDIR/usr/share/applications/"
-install -m644 packaging/linux/dev.kyanote.app.desktop "$APPDIR/"
+install -m644 packaging/linux/com.kyanote.app.desktop "$APPDIR/usr/share/applications/"
+install -m644 packaging/linux/com.kyanote.app.desktop "$APPDIR/"
 install -m644 assets/kyanote-crystal-icon.png "$APPDIR/usr/share/icons/hicolor/1024x1024/apps/kyanote.png"
 
 MAGICK="$(command -v magick || command -v convert || true)"

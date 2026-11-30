@@ -26,7 +26,7 @@ use single_instance::Forwarded;
 static APP_HANDLE: OnceLock<AppHandle<state::State>> = OnceLock::new();
 
 fn main() {
-    rune::set_app_id("dev.kyanote.app");
+    rune::set_app_id(state::APP_ID);
     if let Err(err) =
         rune::set_app_icon(include_bytes!("../assets/kyanote-crystal-icon.png").to_vec())
     {

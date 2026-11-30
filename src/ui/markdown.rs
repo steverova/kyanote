@@ -13,7 +13,81 @@ use crate::state::State;
 use crate::theme::Palette;
 use crate::wikilink;
 
+fn expand_block_embeds(s: &State, source: &str) -> String {
+    let mut out = String::with_capacity(source.len());
+    let mut fence = false;
+    for line in source.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        let fence_line = trimmed.starts_with("```") || trimmed.starts_with("~~~");
+        if fence || fence_line {
+            out.push_str(line);
+            if fence_line {
+                fence = !fence;
+            }
+            continue;
+        }
+        out.push_str(&expand_embed_line(s, line));
+    }
+    out
+}
+
+fn expand_embed_line(s: &State, line: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(at) = rest.find("![[") {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 3..];
+        let Some(end) = after.find("]]") else {
+            out.push_str(&rest[at..at + 3]);
+            rest = &rest[at + 3..];
+            continue;
+        };
+        let full = &rest[at..at + 3 + end + 2];
+        let inner = &after[..end];
+        let target = inner.split('|').next().unwrap_or(inner);
+        let parsed = target.split_once('#').and_then(|(name, anchor)| {
+            anchor
+                .trim()
+                .starts_with('^')
+                .then_some((name.trim(), anchor.trim()))
+        });
+        let mut replaced = false;
+        if let Some((name, anchor)) = parsed
+            && !wikilink::is_image(name)
+        {
+            let path = if name.is_empty() {
+                s.current.clone()
+            } else {
+                s.resolve(name)
+            };
+            if let Some(path) = path {
+                let text = if s.current.as_deref() == Some(path.as_str()) {
+                    Some(s.editor.text.as_str())
+                } else {
+                    s.embeds.get(&path).map(String::as_str)
+                };
+                if let Some(text) = text
+                    && let Some(block) = wikilink::block_text(text, anchor)
+                    && !block.trim().is_empty()
+                {
+                    out.push_str("\n\n");
+                    out.push_str(block.trim());
+                    out.push_str("\n\n");
+                    replaced = true;
+                }
+            }
+        }
+        if !replaced {
+            out.push_str(full);
+        }
+        rest = &rest[at + 3 + end + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
 pub fn render(s: &State, p: &Palette, dark: bool, source: &str, interactive_tasks: bool) -> El {
+    let source = expand_block_embeds(s, source);
     let copy_label = s.t().copy_code;
     let copied_label = s.t().code_copied;
     let copied_code = s.copied_code;
@@ -33,7 +107,7 @@ pub fn render(s: &State, p: &Palette, dark: bool, source: &str, interactive_task
         .heading_color(p.accent)
         .rule(p.accent.alpha(0.35))
         .quote(p.accent.alpha(0.6), 3.0, 14.0, p.muted);
-    let mut markdown = Markdown::new(wikilink::to_markdown(source))
+    let mut markdown = Markdown::new(wikilink::to_markdown(&source))
         .selectable(true)
         .copy_source(true)
         .image_frame(|block, frame| {
@@ -127,4 +201,27 @@ pub fn render(s: &State, p: &Palette, dark: bool, source: &str, interactive_task
         markdown = markdown.tasks_read_only();
     }
     markdown.render(&style)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expands_a_block_transclusion() {
+        let mut s = crate::state::demo_state();
+        s.current = Some("Note.md".into());
+        s.notes.push(crate::vault::NoteMeta::from_text(
+            "Target.md".into(),
+            "# Target\n\nHola mundo ^abc\n",
+            0,
+        ));
+        s.embeds
+            .insert("Target.md".into(), "# Target\n\nHola mundo ^abc\n".into());
+        let source = expand_block_embeds(&s, "Antes\n\n![[Target#^abc]]\n\nDespués\n");
+        assert!(source.contains("Hola mundo"));
+        assert!(!source.contains("![[Target#^abc]]"));
+        assert!(source.contains("Antes"));
+        assert!(source.contains("Después"));
+    }
 }

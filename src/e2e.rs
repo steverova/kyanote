@@ -431,6 +431,47 @@ fn e2e_export_pdf_produces_a_pdf() {
 }
 
 #[test]
+fn e2e_tag_rename_updates_notes() {
+    let mut app = E2e::new(
+        "tag-rename",
+        &[
+            ("A.md", "---\ntags: [uno]\n---\n# A\n\n#uno\n"),
+            ("B.md", "# B\n\n#uno y #dos\n"),
+        ],
+    );
+    app.state_mut()
+        .set_sidebar_view(crate::state::SidebarView::Tags);
+    app.refresh();
+    let (x, y) = app.rt().find("tag-view-uno").expect("tag row");
+    app.right_click_at(x, y);
+    assert!(matches!(
+        app.state().menu.as_ref().map(|menu| &menu.target),
+        Some(crate::state::MenuTarget::Tag(tag)) if tag == "uno"
+    ));
+    app.click("ctx-tag-rename");
+    app.refresh();
+    assert!(app.state().tag_rename.is_some());
+    app.state_mut()
+        .tag_rename
+        .as_mut()
+        .expect("tag rename")
+        .value = rune::TextEdit::new("final");
+    app.click("tag-rename-submit");
+    assert!(
+        app.wait(|s| {
+            s.status == crate::state::Status::Replaced(3)
+                || s.status == crate::state::Status::Notes(2)
+        }),
+        "the rename reaches the vault"
+    );
+    let a = std::fs::read_to_string(app.dir.join("A.md")).unwrap();
+    let b = std::fs::read_to_string(app.dir.join("B.md")).unwrap();
+    assert!(a.contains("#final"), "{a}");
+    assert!(!a.contains("#uno"), "{a}");
+    assert!(b.contains("#final") && b.contains("#dos"), "{b}");
+}
+
+#[test]
 fn e2e_settings_toggles_font_and_preferences() {
     let mut app = E2e::new("settings", &[("Nota.md", "# Hola\n")]);
     app.open_note("Nota.md");
@@ -824,6 +865,25 @@ fn e2e_code_block_modal_inserts_a_language() {
         app.state().editor.text.contains("```rust\n\n```"),
         "{:?}",
         app.state().editor.text
+    );
+}
+
+#[test]
+fn e2e_block_transclusion_loads_the_target_block() {
+    let mut app = E2e::new(
+        "transclude",
+        &[
+            ("Target.md", "# Target\n\nHola mundo ^abc\n"),
+            ("Note.md", "![[Target#^abc]]\n"),
+        ],
+    );
+    app.open_note("Note.md");
+    assert!(
+        app.wait(|s| s
+            .embeds
+            .get("Target.md")
+            .is_some_and(|text| text.contains("^abc"))),
+        "the target note is read for the embed"
     );
 }
 

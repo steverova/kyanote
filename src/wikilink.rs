@@ -31,6 +31,81 @@ pub fn targets(src: &str) -> Vec<String> {
     out
 }
 
+/// Block embeds (`![[Note#^id]]`) in `src`, as (target, `^id`).
+pub fn block_embeds(src: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut fence = false;
+    for line in src.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            fence = !fence;
+            continue;
+        }
+        if fence {
+            continue;
+        }
+        let mut from = 0;
+        while let Some(at) = line[from..].find("![[") {
+            let start = from + at;
+            let after = &line[start + 3..];
+            let Some(end) = after.find("]]") else { break };
+            let inner = &after[..end];
+            let target = inner.split('|').next().unwrap_or(inner);
+            if let Some((name, anchor)) = target.split_once('#')
+                && anchor.trim().starts_with('^')
+                && !is_image(name)
+                && !name.trim().is_empty()
+            {
+                out.push((name.trim().to_string(), anchor.trim().to_string()));
+            }
+            from = start + 3 + end + 2;
+        }
+    }
+    out
+}
+
+/// The text of the block ending in `^id`, without the id marker.
+pub fn block_text(text: &str, id: &str) -> Option<String> {
+    let needle = format!("^{}", id.trim_start_matches('^'));
+    let at = text.find(&needle)?;
+    let start = text[..at].rfind('\n').map(|line| line + 1).unwrap_or(0);
+    let mut end = text[at..]
+        .find('\n')
+        .map(|offset| at + offset)
+        .unwrap_or(text.len());
+    // Include a contiguous Markdown block: paragraphs, lists and tables keep their lines.
+    let line_start = |offset: usize| text[..offset].rfind('\n').map(|line| line + 1).unwrap_or(0);
+    let mut begin = start;
+    loop {
+        let previous_end = begin.saturating_sub(1);
+        if previous_end == 0 && begin == 0 {
+            break;
+        }
+        let previous_start = line_start(previous_end);
+        let previous = text[previous_start..previous_end].trim();
+        if previous.is_empty() || previous.starts_with('#') {
+            break;
+        }
+        begin = previous_start;
+    }
+    loop {
+        if end >= text.len() {
+            break;
+        }
+        let next_end = text[end + 1..]
+            .find('\n')
+            .map(|offset| end + 1 + offset)
+            .unwrap_or(text.len());
+        let next = text[end + 1..next_end].trim();
+        if next.is_empty() || next.starts_with('#') {
+            break;
+        }
+        end = next_end;
+    }
+    let body = &text[begin..end];
+    Some(body.replace(&needle, "").trim_end().to_string())
+}
+
 /// `[[target|alias]]` and `[[target#heading]]` to a Markdown link the renderer understands.
 /// Fenced code blocks are left alone; Obsidian callouts (`> [!note]`) become bold quotes.
 pub fn to_markdown(src: &str) -> String {
@@ -483,5 +558,16 @@ mod tests {
         for target in ["Mi nota", "carpeta/Nota 2", "¿Qué?", "a%b"] {
             assert_eq!(decode(&encode(target)), target);
         }
+    }
+
+    #[test]
+    fn extracts_a_block_by_id() {
+        let text = "# Título\n\nPrimer párrafo\ncon dos líneas ^bloque\n\n- uno\n- dos ^lista\n";
+        assert_eq!(
+            block_text(text, "^bloque").as_deref(),
+            Some("Primer párrafo\ncon dos líneas")
+        );
+        assert_eq!(block_text(text, "^lista").as_deref(), Some("- uno\n- dos"));
+        assert!(block_text(text, "^nope").is_none());
     }
 }
