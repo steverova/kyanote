@@ -112,6 +112,20 @@ pub fn overlay(s: &State, p: &Palette, dark: bool) -> El {
                         |s: &mut State| s.toggle_window_controls(),
                     ),
                 ))
+                .child(setting_row(
+                    p,
+                    &icons::HISTORY,
+                    t.auto_backups,
+                    toggle_switch(
+                        p,
+                        t,
+                        "toggle-auto-backups",
+                        t.auto_backups,
+                        None,
+                        s.auto_backups,
+                        |s: &mut State| s.toggle_auto_backups(),
+                    ),
+                ))
                 .child(el().h(2.0))
                 .child(section_title(p, &icons::GLOBE, t.language))
                 .child(setting_row(

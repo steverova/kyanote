@@ -114,6 +114,8 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
   trash** actions.
 - **Version history:** the previous revision is snapshotted on save (throttled to one per minute)
   and can be restored from the note's History modal.
+- **Automatic vault backups:** on the first open of the hour, every note is copied to
+  `.kyanote/backups/<timestamp>/`; the last five sets are kept. Toggle it in Settings.
 - **Attachments by drag and drop or paste:** images and files are copied into the note's folder and
   linked. Inserted, dropped, or pasted images land next to the note (not in a global `Adjuntos/`
   folder).

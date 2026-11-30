@@ -203,6 +203,9 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                                     card.h = nh;
                                 }
                             }
+                            if d.phase == Phase::Move {
+                                s.board_update_bindings();
+                            }
                             if d.phase == Phase::Up {
                                 s.board_resize = None;
                                 s.board_resize_moved = false;
@@ -659,6 +662,7 @@ fn element(s: &State, p: &Palette, dark: bool, index: usize, card: &BoardCard) -
                                 card.y = oy + dy;
                             }
                         }
+                        s.board_update_bindings();
                     }
                     if d.phase == Phase::Up {
                         s.board_drag.clear();

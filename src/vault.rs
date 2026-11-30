@@ -202,6 +202,7 @@ pub enum Command {
         from: String,
         to: String,
     },
+    BackupVault,
     ListTrash,
     RestoreTrash {
         id: String,
@@ -267,6 +268,10 @@ pub enum Event {
     EmbedLoaded {
         path: String,
         text: String,
+    },
+    BackedUp {
+        path: PathBuf,
+        count: usize,
     },
     BoardSaved,
     BoardLoaded {
@@ -392,14 +397,15 @@ fn run(rx: Receiver<Command>, cmd_tx: Sender<Command>, events: Sender<Event>, wa
                     flush(root.as_deref(), &events, &wake, pending, &recent_writes);
                 }
                 if let Command::ExternalChange { paths } = cmd {
-                    if last_external.elapsed() >= Duration::from_millis(500) {
-                        if let Some(root) = &root {
-                            let changed: Vec<String> = paths
-                                .iter()
-                                .filter_map(|path| path.strip_prefix(root).ok())
-                                .map(|path| path.to_string_lossy().replace('\\', "/"))
-                                .filter(|path| path.to_lowercase().ends_with(".md"))
-                                .collect();
+                    if let Some(root) = &root {
+                        let changed: Vec<String> = paths
+                            .iter()
+                            .filter_map(|path| path.strip_prefix(root).ok())
+                            .map(|path| path.to_string_lossy().replace('\\', "/"))
+                            .filter(|path| path.to_lowercase().ends_with(".md"))
+                            .filter(|path| !path.starts_with(".kyanote/"))
+                            .collect();
+                        if last_external.elapsed() >= Duration::from_millis(500) {
                             emit(
                                 &events,
                                 &wake,
@@ -408,11 +414,11 @@ fn run(rx: Receiver<Command>, cmd_tx: Sender<Command>, events: Sender<Event>, wa
                                     notes: scan(root),
                                 },
                             );
-                            if !changed.is_empty() {
-                                emit(&events, &wake, Event::ExternalChange { paths: changed });
-                            }
+                            last_external = Instant::now();
                         }
-                        last_external = Instant::now();
+                        if !changed.is_empty() {
+                            emit(&events, &wake, Event::ExternalChange { paths: changed });
+                        }
                     }
                 } else {
                     handle(cmd, &mut root, &events, &wake, &mut pending);
@@ -728,6 +734,13 @@ fn handle(
             Ok((count, paths)) => emit(events, wake, Event::Replaced { count, paths }),
             Err(err) => emit(events, wake, Event::Error(err)),
         },
+        Command::BackupVault => {
+            if let Some(root) = root
+                && let Ok((path, count)) = backup_vault(root)
+            {
+                emit(events, wake, Event::BackedUp { path, count });
+            }
+        }
         Command::Write { path, text, rev } => *pending = Some((path, text, rev)),
         Command::ExternalChange { .. } | Command::Shutdown => {}
     }
@@ -786,9 +799,19 @@ fn make_watcher(
     tx: Sender<Command>,
     recent_writes: Arc<Mutex<HashSet<PathBuf>>>,
 ) -> Option<notify::RecommendedWatcher> {
+    let watch_root = root.to_path_buf();
     let mut watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
         let Ok(event) = result else { return };
         if matches!(event.kind, notify::EventKind::Access(_)) {
+            return;
+        }
+        // Kyanote's own metadata (index, history, trash, backups) never needs a rescan.
+        let relevant = event.paths.iter().any(|path| {
+            path.strip_prefix(&watch_root)
+                .map(|rel| !rel.to_string_lossy().starts_with(".kyanote"))
+                .unwrap_or(true)
+        });
+        if !relevant {
             return;
         }
         let external = {
@@ -1851,6 +1874,66 @@ fn replace_all(
     Ok((count, paths))
 }
 
+const MAX_BACKUPS: usize = 5;
+const BACKUP_INTERVAL: u64 = 60 * 60;
+
+fn backup_vault(root: &Path) -> Result<(PathBuf, usize), String> {
+    let dir = root.join(".kyanote").join("backups");
+    fs::create_dir_all(&dir).map_err(|err| format!("No se pudo crear {}: {err}", dir.display()))?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|time| time.as_secs())
+        .unwrap_or(0);
+    let last = dir.join(".last");
+    if let Ok(text) = fs::read_to_string(&last)
+        && let Ok(previous) = text.trim().parse::<u64>()
+        && now.saturating_sub(previous) < BACKUP_INTERVAL
+    {
+        return Ok((dir, 0));
+    }
+    let target = dir.join(now.to_string());
+    fs::create_dir_all(&target)
+        .map_err(|err| format!("No se pudo crear {}: {err}", target.display()))?;
+    let mut count = 0;
+    for note in scan(root) {
+        let from = root.join(note.path.replace('/', std::path::MAIN_SEPARATOR_STR));
+        let to = target.join(note.path.replace('/', std::path::MAIN_SEPARATOR_STR));
+        if let Some(parent) = to.parent()
+            && fs::create_dir_all(parent).is_err()
+        {
+            continue;
+        }
+        if fs::copy(&from, &to).is_ok() {
+            count += 1;
+        }
+    }
+    if count == 0 {
+        let _ = fs::remove_dir_all(&target);
+        return Ok((dir, 0));
+    }
+    let _ = fs::write(&last, now.to_string());
+    prune_backups(&dir);
+    Ok((target, count))
+}
+
+fn prune_backups(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut folders: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.is_dir())
+        .collect();
+    if folders.len() <= MAX_BACKUPS {
+        return;
+    }
+    folders.sort();
+    let remove = folders.len() - MAX_BACKUPS;
+    for path in folders.into_iter().take(remove) {
+        let _ = fs::remove_dir_all(path);
+    }
+}
+
 fn rename_tag(root: Option<&Path>, from: &str, to: &str) -> Result<(usize, Vec<String>), String> {
     let root = root.ok_or_else(|| "No hay un vault abierto".to_string())?;
     let from = from.trim().trim_start_matches('#');
@@ -2103,6 +2186,20 @@ mod tests {
         }
 
         drop(io);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn backups_copy_notes_and_respect_the_interval() {
+        let dir = std::env::temp_dir().join(format!("kyanote-backup-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("Notas")).unwrap();
+        fs::write(dir.join("Notas/A.md"), "# A\n").unwrap();
+        let (path, count) = backup_vault(&dir).unwrap();
+        assert_eq!(count, 1);
+        assert!(path.join("Notas/A.md").is_file());
+        let (_, again) = backup_vault(&dir).unwrap();
+        assert_eq!(again, 0, "a recent backup is reused");
         let _ = fs::remove_dir_all(&dir);
     }
 

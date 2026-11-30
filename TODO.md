@@ -30,7 +30,7 @@
 
 - [x] Trash/recycle bin with restore and empty.
 - [x] Local version history / file recovery.
-- [ ] Automatic vault backups.
+- [x] Automatic vault backups (hourly, five rotating copies under `.kyanote/backups`).
 - [x] Conflict resolution when a file changes on disk.
 - [x] Persistent index for large vaults.
 - [x] Ignore folders (`.git`, `node_modules`, `target`).
@@ -119,4 +119,4 @@
 - [x] Bases preview: filterable notes table.
 - [x] Block transclusion, block-ref jumps, and app id migrated to `com.kyanote.app`.
 - [x] Source-mode Live Preview toggle and tag rename across the vault.
-- [x] 135 tests passing; `fmt` and `clippy` clean.
+- [x] 138 tests passing; `fmt` and `clippy` clean.

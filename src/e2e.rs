@@ -131,6 +131,15 @@ impl E2e {
         rt.frame(0.0);
     }
 
+    fn scroll(&mut self, key: &str, dy: f32) {
+        let (x, y) = self
+            .rt()
+            .find(key)
+            .unwrap_or_else(|| panic!("missing element {key:?}"));
+        self.rt().wheel(x, y, dy);
+        self.frame();
+    }
+
     fn click_at(&mut self, x: f32, y: f32) {
         let rt = self.rt();
         rt.pointer_down(x, y);
@@ -480,6 +489,13 @@ fn e2e_settings_toggles_font_and_preferences() {
     app.frame();
     assert!(app.rt().find("settings").is_some());
 
+    app.click("seg-theme-1");
+    assert_eq!(app.state().theme_setting, ThemeSetting::Light);
+    app.click("accent-2");
+    assert_eq!(app.state().accent, 2);
+    app.click("seg-lang-1");
+    assert_eq!(app.state().lang, Lang::Es);
+
     let size = app.state().editor_size;
     app.click("size-up");
     assert!(
@@ -500,20 +516,15 @@ fn e2e_settings_toggles_font_and_preferences() {
         "wrapping does not hide the gutter"
     );
 
+    app.scroll("settings-body", -240.0);
     let readable = app.state().readable_width;
     app.click("toggle-readable");
     assert_eq!(app.state().readable_width, !readable);
 
+    app.scroll("settings-body", -240.0);
     let controls = app.state().window_controls_inside;
     app.click("toggle-window-controls");
     assert_eq!(app.state().window_controls_inside, !controls);
-
-    app.click("seg-theme-1");
-    assert_eq!(app.state().theme_setting, ThemeSetting::Light);
-    app.click("accent-2");
-    assert_eq!(app.state().accent, 2);
-    app.click("seg-lang-1");
-    assert_eq!(app.state().lang, Lang::Es);
 
     app.click("settings-done");
     assert!(!app.state().settings_open);

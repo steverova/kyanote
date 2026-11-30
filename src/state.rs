@@ -495,6 +495,8 @@ pub struct State {
     pub editor_size: f32,
     pub line_numbers: bool,
     pub live_source: bool,
+    pub auto_backups: bool,
+    pub last_backup: Option<(String, usize)>,
     /// The gutter when line numbers and wrapping are both on: one row per visual line, with
     /// blanks under wrapped continuations so the next number stays on its source line.
     pub gutter_text: String,
@@ -570,6 +572,7 @@ pub fn init() -> State {
         .filter(|name| !name.trim().is_empty());
     let line_numbers = prefs.get::<bool>("line_numbers").unwrap_or(true);
     let live_source = prefs.get::<bool>("live_source").unwrap_or(true);
+    let auto_backups = prefs.get::<bool>("auto_backups").unwrap_or(true);
     let wrap_lines = prefs.get::<bool>("wrap_lines").unwrap_or(!line_numbers);
     let readable_width = prefs.get::<bool>("readable_width").unwrap_or(true);
     let window_controls_inside = prefs.get::<bool>("window_controls_inside").unwrap_or(true);
@@ -759,6 +762,8 @@ pub fn init() -> State {
         editor_size,
         line_numbers,
         live_source,
+        auto_backups,
+        last_backup: None,
         gutter_text: String::new(),
         gutter_ys: Vec::new(),
         gutter_baseline: None,
@@ -1345,6 +1350,11 @@ impl State {
         self.live_line = None;
         self.highlight_editor();
         let _ = self.prefs.set("live_source", &self.live_source);
+    }
+
+    pub fn toggle_auto_backups(&mut self) {
+        self.auto_backups = !self.auto_backups;
+        let _ = self.prefs.set("auto_backups", &self.auto_backups);
     }
 
     /// Forget the wrapped gutter after the editor text or its layout changes. The next view
@@ -2473,6 +2483,9 @@ impl State {
         self.status = Status::OpeningVault;
         self.error = None;
         self.io.send(Command::OpenVault(path));
+        if self.auto_backups {
+            self.io.send(Command::BackupVault);
+        }
     }
 
     pub fn save_layout(&mut self) {
@@ -5041,6 +5054,11 @@ hr{{border-color:#ccc}}\
             }
             Event::EmbedLoaded { path, text } => {
                 self.embeds.insert(path, text);
+            }
+            Event::BackedUp { path, count } => {
+                if count > 0 {
+                    self.last_backup = Some((path.display().to_string(), count));
+                }
             }
             Event::Captured { path } => {
                 self.status = Status::Captured;
