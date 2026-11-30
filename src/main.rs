@@ -3,6 +3,7 @@
 
 mod blocks;
 mod commands;
+mod excalidraw;
 mod format;
 mod frontmatter;
 mod i18n;

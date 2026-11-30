@@ -209,9 +209,9 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
   follow it when it moves, and a palette button opens stroke/background/width/style defaults that
   new shapes inherit. Freehand strokes and connectors stay unselected while their tool is active,
   so you can keep drawing; switch to Select to box and move one. Text cards support multiple lines
-  and Sans/Mono/Serif families. The board is saved as versioned JSON in `Boards/board.json`
-  (`version`, `name`, `updated`, `cards`) and can be exported to PNG from the toolbar.
-  Enable it in Settings.
+  and Sans/Mono/Serif families. The board is saved in `Boards/board.json` with the standard
+  Excalidraw envelope (`type`, `version`, `elements`, `appState`) and can be exported to PNG from
+  the toolbar. Enable it in Settings.
 
 ### Appearance and platform
 
@@ -377,9 +377,10 @@ The PDF test is skipped only when Chrome/Chromium, `wkhtmltopdf`, or `weasyprint
   or quit.
 - `.kyanote/index.json` caches note metadata by `mtime` and size; folders such as `target`,
   `dist`, `build`, `out`, `node_modules`, and dotfolders are ignored.
-- `Boards/board.json` is the board document: `{ "version": 1, "name": …, "updated": …, "cards": […] }`.
-  Legacy files that are a bare card array still load. **Export PNG** rasterizes an SVG snapshot of
-  the whole board with ImageMagick, librsvg, Inkscape or headless Chrome/Chromium.
+- `Boards/board.json` is the board document in the standard **Excalidraw JSON envelope**
+  (`{ "type": "excalidraw", "version": 2, "elements": [...], "appState": {...} }`). Legacy files
+  that are a bare card array or Kyanote's older `{ version, cards }` wrapper still load. **Export
+  PNG** rasterizes the board SVG natively with `resvg`, with no external tool needed.
 - On a development machine, scanning **10,000 notes** takes roughly **170 ms cold** and **78 ms
   with the index cache** (`cargo test bench_scan_10k -- --ignored`).
 

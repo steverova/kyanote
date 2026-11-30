@@ -130,4 +130,5 @@
 - [x] Link-to-note modal and a safe HTML subset for underline and text colour.
 - [x] Board: free drawing and connectors stay unselected, text cards wrap and pick Sans/Mono/Serif.
 - [x] Versioned `Boards/board.json` format and PNG export from the board toolbar.
-- [x] 146 tests passing; `fmt` and `clippy` clean.
+- [x] Board file now uses the Excalidraw JSON envelope; PNG export is native `resvg`.
+- [x] 147 tests passing; `fmt` and `clippy` clean.

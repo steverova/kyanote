@@ -1716,135 +1716,26 @@ pub(crate) fn pdf_engine_available() -> bool {
 }
 
 fn write_board_png(svg: &str, width: u32, height: u32, path: &Path) -> Result<(), String> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    let temp =
-        std::env::temp_dir().join(format!("kyanote-board-{}-{stamp}.svg", std::process::id()));
-    let scratch =
-        std::env::temp_dir().join(format!("kyanote-board-{}-{stamp}.png", std::process::id()));
-    fs::write(&temp, svg).map_err(|err| format!("No se pudo preparar el SVG: {err}"))?;
-    let mut errors = Vec::new();
-    for engine in png_engines() {
-        let _ = fs::remove_file(&scratch);
-        match run_png_engine(&engine, &temp, &scratch, width, height, stamp) {
-            Ok(true) if png_ok(&scratch) => {
-                let copied = fs::copy(&scratch, path)
-                    .map(|_| ())
-                    .map_err(|err| format!("No se pudo guardar {}: {err}", path.display()));
-                let _ = fs::remove_file(&temp);
-                let _ = fs::remove_file(&scratch);
-                return copied;
-            }
-            Ok(_) => errors.push(format!("{} no generó el PNG", engine.label())),
-            Err(err) => errors.push(format!("{}: {err}", engine.label())),
-        }
-    }
-    let _ = fs::remove_file(&temp);
-    let _ = fs::remove_file(&scratch);
-    Err(format!(
-        "No se pudo generar el PNG del board. Instalá ImageMagick, librsvg (rsvg-convert) o Inkscape. ({})",
-        errors.join("; ")
-    ))
+    let mut options = usvg::Options {
+        font_family: "sans-serif".into(),
+        ..Default::default()
+    };
+    options.fontdb_mut().load_system_fonts();
+    let tree = usvg::Tree::from_str(svg, &options)
+        .map_err(|err| format!("No se pudo interpretar el SVG del board: {err}"))?;
+    let mut pixmap = tiny_skia::Pixmap::new(width.max(1), height.max(1))
+        .ok_or_else(|| "El board es demasiado grande para exportarlo".to_string())?;
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::identity(),
+        &mut pixmap.as_mut(),
+    );
+    pixmap
+        .save_png(path)
+        .map_err(|err| format!("No se pudo escribir {}: {err}", path.display()))
 }
 
-#[derive(Clone)]
-enum PngEngine {
-    Magick(String),
-    Convert(String),
-    Rsvg(String),
-    Inkscape(String),
-    Chrome(String),
-}
-
-impl PngEngine {
-    fn label(&self) -> &str {
-        match self {
-            PngEngine::Magick(_) => "magick",
-            PngEngine::Convert(_) => "convert",
-            PngEngine::Rsvg(_) => "rsvg-convert",
-            PngEngine::Inkscape(_) => "inkscape",
-            PngEngine::Chrome(_) => "chrome",
-        }
-    }
-}
-
-fn png_engines() -> Vec<PngEngine> {
-    let mut engines = vec![
-        PngEngine::Magick("magick".into()),
-        PngEngine::Convert("convert".into()),
-        PngEngine::Rsvg("rsvg-convert".into()),
-        PngEngine::Inkscape("inkscape".into()),
-    ];
-    for program in [
-        "chromium",
-        "chromium-browser",
-        "google-chrome",
-        "google-chrome-stable",
-        "chrome",
-    ] {
-        engines.push(PngEngine::Chrome(program.into()));
-    }
-    engines
-}
-
-fn run_png_engine(
-    engine: &PngEngine,
-    svg: &Path,
-    png: &Path,
-    width: u32,
-    height: u32,
-    stamp: u128,
-) -> Result<bool, String> {
-    match engine {
-        PngEngine::Magick(program) | PngEngine::Convert(program) => {
-            let mut command = ProcessCommand::new(program);
-            command
-                .arg("-background")
-                .arg("none")
-                .arg("-density")
-                .arg("144")
-                .arg(svg)
-                .arg(png);
-            run_with_timeout(command, 30)
-        }
-        PngEngine::Rsvg(program) => {
-            let mut command = ProcessCommand::new(program);
-            command.arg("-o").arg(png).arg(svg);
-            run_with_timeout(command, 30)
-        }
-        PngEngine::Inkscape(program) => {
-            let mut command = ProcessCommand::new(program);
-            command
-                .arg("--export-type=png")
-                .arg(format!("--export-filename={}", png.display()))
-                .arg(svg);
-            run_with_timeout(command, 30)
-        }
-        PngEngine::Chrome(program) => {
-            let profile = std::env::temp_dir()
-                .join(format!("kyanote-chrome-png-{}-{stamp}", std::process::id()));
-            let mut command = ProcessCommand::new(program);
-            command
-                .arg("--headless=new")
-                .arg("--disable-gpu")
-                .arg("--no-sandbox")
-                .arg("--no-first-run")
-                .arg("--no-default-browser-check")
-                .arg("--disable-extensions")
-                .arg("--hide-scrollbars")
-                .arg(format!("--user-data-dir={}", profile.display()))
-                .arg(format!("--window-size={width},{height}"))
-                .arg(format!("--screenshot={}", png.display()))
-                .arg(file_url(svg));
-            let result = run_with_timeout(command, 45);
-            let _ = fs::remove_dir_all(profile);
-            result
-        }
-    }
-}
-
+#[cfg(test)]
 fn png_ok(path: &Path) -> bool {
     fs::read(path)
         .map(|bytes| bytes.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]))

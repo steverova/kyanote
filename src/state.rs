@@ -1628,16 +1628,9 @@ impl State {
         let Some(path) = self.board_path() else {
             return;
         };
-        let updated = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|time| time.as_secs())
-            .unwrap_or(0);
-        let file = BoardFile {
-            version: board_file_version(),
-            name: self.vault_name(),
-            updated,
-            cards: self.board_cards.clone(),
-        };
+        let dark = self.dark(self.system_dark.get());
+        let background = crate::theme::palette(dark, self.accent).bg.hex();
+        let file = crate::excalidraw::from_cards(&self.board_cards, dark, &background[..7]);
         if let Ok(text) = serde_json::to_string_pretty(&file) {
             self.io.send(Command::SaveBoard { path, text });
         }
@@ -5431,6 +5424,10 @@ hr{{border-color:#ccc}}\
                 if let Some(text) = text {
                     let cards = if text.trim_start().starts_with('[') {
                         serde_json::from_str::<Vec<BoardCard>>(&text).ok()
+                    } else if text.contains("\"elements\"") {
+                        serde_json::from_str::<crate::excalidraw::File>(&text)
+                            .ok()
+                            .map(|file| crate::excalidraw::to_cards(&file))
                     } else {
                         serde_json::from_str::<BoardFile>(&text)
                             .ok()
