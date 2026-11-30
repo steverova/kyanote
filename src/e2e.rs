@@ -1044,6 +1044,32 @@ fn e2e_history_restores_a_previous_version() {
 }
 
 #[test]
+fn e2e_note_link_modal_inserts_a_wikilink() {
+    let mut app = E2e::new("note-link", &[("A.md", "# A\n\n"), ("B.md", "# B\n")]);
+    app.open_note("A.md");
+    app.source_mode();
+    app.click("wikilink");
+    assert!(
+        app.state().note_link_dialog.is_some(),
+        "the toolbar opens the note link modal"
+    );
+    assert!(app.rt().find("note-link-dialog").is_some());
+    app.click("note-link-option-B.md");
+    app.state_mut()
+        .note_link_dialog
+        .as_mut()
+        .expect("dialog")
+        .display = rune::TextEdit::new("be");
+    app.click("note-link-insert");
+    assert!(
+        app.state().editor.text.contains("[[B|be]]"),
+        "the modal inserts the chosen note: {:?}",
+        app.state().editor.text
+    );
+    assert!(app.state().note_link_dialog.is_none());
+}
+
+#[test]
 fn e2e_external_change_reloads_silently() {
     let mut app = E2e::new("external-change", &[("Nota.md", "# A\n")]);
     app.open_note("Nota.md");

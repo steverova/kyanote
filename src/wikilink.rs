@@ -496,6 +496,29 @@ pub fn decode(raw: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// Parse a CSS-like colour value used by `<span style="color:…">`: `#rgb`, `#rrggbb` or a
+/// basic name.
+pub fn html_color(spec: &str) -> Option<rune::Color> {
+    let at = spec.to_lowercase().find("color:")?;
+    let value = &spec[at + 6..];
+    let value = value.split([';', '"', '\'']).next()?.trim().to_lowercase();
+    let hex = match value.as_str() {
+        "red" => "#e06c75",
+        "orange" => "#e5a05a",
+        "yellow" => "#e5c07b",
+        "green" => "#98c379",
+        "cyan" | "teal" => "#56b6c2",
+        "blue" => "#61afef",
+        "purple" | "violet" => "#c678dd",
+        "pink" => "#e06cb5",
+        "gray" | "grey" => "#9aa0a6",
+        "white" => "#ffffff",
+        "black" => "#000000",
+        other => other,
+    };
+    rune::color::hex(hex)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

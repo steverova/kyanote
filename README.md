@@ -144,8 +144,12 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
 - **Obsidian-like table insertion:** the table command inserts a standalone 2×2 GFM table and
   places the caret in the first header cell. Tab / Shift+Tab move between cells and add a row from
   the last cell.
-- **Insert modals** for links and images: label/URL fields, File or URL image sources, alt text,
-  and native file picking. No more empty `[]()` / `![]()` placeholders.
+- **Insert modals** for links, images and notes: label/URL fields, File or URL image sources, alt
+  text, native file picking, and a **Link to note** modal that searches the vault and inserts
+  `[[Note]]` or `[[Note|visible text]]`. Typing `[[` keeps the inline picker.
+- **Inline HTML subset** in preview and editing: `<u>text</u>` underlines and
+  `<span style="color:#e06c75">text</span>` (hex or basic names) colours text. Other HTML stays
+  as text.
 - **Line numbers and soft wrapping are independent.** The gutter numbers logical source lines and
   leaves wrapped continuation rows blank, so both can stay on at the same time.
 - **Readable line length** for long lines, and **font size on the fly** with

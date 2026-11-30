@@ -22,6 +22,7 @@ pub mod insert_dialog;
 pub mod link_popup;
 pub mod markdown;
 pub mod menu;
+pub mod note_link;
 pub mod panel;
 pub mod quick_capture;
 pub mod search;

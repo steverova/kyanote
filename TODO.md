@@ -127,4 +127,5 @@
 - [x] Interface size setting (80–150%) and inline Hybrid editing without a floating card.
 - [x] Settings split into Appearance, Editor and General tabs.
 - [x] Inline table editing with live write-through; the table modal is gone.
-- [x] 141 tests passing; `fmt` and `clippy` clean.
+- [x] Link-to-note modal and a safe HTML subset for underline and text colour.
+- [x] 143 tests passing; `fmt` and `clippy` clean.

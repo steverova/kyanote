@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use crate::ui::type_;
-use rune::{El, Image, Tx, col, el, icon, row, text};
-use rune_kit::{Markdown, MarkdownStyle};
+use rune::{El, Image, Span, Tx, col, el, icon, row, text};
+use rune_kit::{Highlight, Markdown, MarkdownStyle};
 
 use crate::icons;
 use crate::motion::{MicroMotion, copy_feedback};
@@ -30,6 +30,62 @@ fn strip_frontmatter(text: &str) -> &str {
         offset += line.len();
     }
     text
+}
+
+fn html_color(spec: &str) -> Option<rune::Color> {
+    wikilink::html_color(spec)
+}
+
+/// A safe HTML subset inside Markdown: `<u>text</u>` becomes an underline-only link and
+/// `<span style="color:…">text</span>` a coloured run. Other tags stay as text.
+fn rewrite_html(source: &str) -> (String, Vec<(std::ops::Range<usize>, Highlight)>) {
+    let mut out = String::with_capacity(source.len());
+    let mut colors = Vec::new();
+    let mut rest = source;
+    while let Some(at) = rest.find('<') {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at..];
+        if let Some(after) = tail.strip_prefix("<u>")
+            && let Some(end) = after.find("</u>")
+        {
+            let inner = &after[..end];
+            out.push('[');
+            out.push_str(&inner.replace(']', "\\]"));
+            out.push_str("](kyanote://underline)");
+            rest = &after[end + 4..];
+            continue;
+        }
+        if let Some(after) = tail.strip_prefix("<span")
+            && let Some(gt) = after.find('>')
+        {
+            let tag = &after[..gt];
+            let body = &after[gt + 1..];
+            if let Some(color) = html_color(tag)
+                && let Some(end) = body.find("</span>")
+            {
+                let inner = &body[..end];
+                let start = out.len();
+                out.push_str(inner);
+                let finish = out.len();
+                if finish > start {
+                    colors.push((
+                        start..finish,
+                        Highlight::new()
+                            .bg(rune::Color::TRANSPARENT)
+                            .fg(color)
+                            .pad(0.0)
+                            .radius(0.0),
+                    ));
+                }
+                rest = &body[end + 7..];
+                continue;
+            }
+        }
+        out.push('<');
+        rest = &rest[at + 1..];
+    }
+    out.push_str(rest);
+    (out, colors)
 }
 
 fn expand_block_embeds(s: &State, source: &str) -> String {
@@ -111,6 +167,9 @@ fn expand_embed_line(s: &State, line: &str) -> String {
 
 pub fn render(s: &State, p: &Palette, dark: bool, source: &str, interactive_tasks: bool) -> El {
     let source = expand_block_embeds(s, source);
+    let markdown_source = wikilink::to_markdown(&source);
+    let (source, colors) = rewrite_html(&markdown_source);
+    let text_color = p.text;
     let copy_label = s.t().copy_code;
     let copied_label = s.t().code_copied;
     let copied_code = s.copied_code;
@@ -130,7 +189,22 @@ pub fn render(s: &State, p: &Palette, dark: bool, source: &str, interactive_task
         .heading_color(p.accent)
         .rule(p.accent.alpha(0.35))
         .quote(p.accent.alpha(0.6), 3.0, 14.0, p.muted);
-    let mut markdown = Markdown::new(wikilink::to_markdown(&source))
+    let mut markdown = Markdown::new(source)
+        .highlights(colors)
+        .link_style(move |url| {
+            if url == "kyanote://underline" {
+                Some((
+                    Span {
+                        color: Some(text_color),
+                        underline: Some(text_color),
+                        ..Span::new(0, 0)
+                    },
+                    rune::LinkPaint::new(),
+                ))
+            } else {
+                None
+            }
+        })
         .selectable(true)
         .copy_source(true)
         .image_frame(|block, frame| {
@@ -231,6 +305,18 @@ pub fn render(s: &State, p: &Palette, dark: bool, source: &str, interactive_task
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rewrites_html_underline_and_color() {
+        let (source, colors) =
+            rewrite_html("A <u>under</u> B <span style=\"color:#ff0000\">red</span>.");
+        assert!(!source.contains("<u>"));
+        assert!(!source.contains("<span"));
+        assert!(source.contains("](kyanote://underline)"));
+        assert_eq!(colors.len(), 1);
+        let (range, _) = &colors[0];
+        assert_eq!(&source[range.clone()], "red");
+    }
 
     #[test]
     fn expands_a_heading_and_note_transclusion() {

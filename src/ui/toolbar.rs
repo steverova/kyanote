@@ -158,13 +158,12 @@ pub fn view(s: &State, p: &Palette) -> El {
             p,
             |s: &mut State| s.open_link_dialog(),
         ))
-        .child(tool(
+        .child(dialog_tool(
             "wikilink",
             &icons::LINK2,
             t.wikilink,
             p,
-            s,
-            Format::Wikilink,
+            |s: &mut State| s.open_note_link_dialog(),
         ))
         .child(dialog_tool(
             "image",

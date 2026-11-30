@@ -104,6 +104,13 @@ pub struct CodeDialog {
     pub language: TextEdit,
 }
 
+pub struct NoteLinkDialog {
+    pub target: EditTarget,
+    pub query: TextEdit,
+    pub display: TextEdit,
+    pub selected: usize,
+}
+
 pub struct FindState {
     pub query: TextEdit,
     pub replacement: TextEdit,
@@ -434,6 +441,7 @@ pub struct State {
     pub link_dialog: Option<LinkDialog>,
     pub image_dialog: Option<ImageDialog>,
     pub code_dialog: Option<CodeDialog>,
+    pub note_link_dialog: Option<NoteLinkDialog>,
     pub find: Option<FindState>,
     pending_image: Option<PendingImage>,
     pub hybrid_active: Option<usize>,
@@ -662,6 +670,7 @@ pub fn init() -> State {
         link_dialog: None,
         image_dialog: None,
         code_dialog: None,
+        note_link_dialog: None,
         find: None,
         pending_image: None,
         hybrid_active: None,
@@ -893,11 +902,16 @@ pub fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.link_dialog.is_some() || s.image_dialog.is_some() || s.code_dialog.is_some() {
+    if s.link_dialog.is_some()
+        || s.image_dialog.is_some()
+        || s.code_dialog.is_some()
+        || s.note_link_dialog.is_some()
+    {
         if ev.key == Key::Escape {
             s.link_dialog = None;
             s.image_dialog = None;
             s.code_dialog = None;
+            s.note_link_dialog = None;
             return true;
         }
         return false;
@@ -3502,6 +3516,9 @@ hr{{border-color:#ccc}}\
     }
 
     pub fn follow_link(&mut self, url: &str, tx: &mut Tx) {
+        if url == "kyanote://underline" {
+            return;
+        }
         if let Some(target) = url.strip_prefix("kyanote://") {
             let target = wikilink::decode(target);
             let (name, anchor) = match target.split_once('#') {
@@ -3791,6 +3808,57 @@ hr{{border-color:#ccc}}\
         }
         self.target_changed(target);
         tx.focus(Self::target_focus_key(target), false);
+    }
+
+    pub fn open_note_link_dialog(&mut self) {
+        let Some(target) = self.edit_target() else {
+            return;
+        };
+        self.note_link_dialog = Some(NoteLinkDialog {
+            target,
+            query: TextEdit::new(""),
+            display: TextEdit::new(""),
+            selected: 0,
+        });
+    }
+
+    pub fn note_link_results(&self) -> Vec<&NoteMeta> {
+        let Some(dialog) = &self.note_link_dialog else {
+            return Vec::new();
+        };
+        let query = dialog.query.text.to_lowercase();
+        let mut scored: Vec<(i32, &NoteMeta)> = self
+            .notes
+            .iter()
+            .filter_map(|note| note_score(&query, note).map(|score| (score, note)))
+            .collect();
+        scored.sort_by_key(|(score, note)| (-*score, note.title.to_lowercase()));
+        scored.into_iter().take(12).map(|(_, note)| note).collect()
+    }
+
+    pub fn submit_note_link(&mut self, tx: &mut Tx) {
+        let Some(dialog) = &self.note_link_dialog else {
+            return;
+        };
+        let results = self.note_link_results();
+        let target = results
+            .get(dialog.selected)
+            .map(|note| self.link_target(note))
+            .or_else(|| {
+                let query = dialog.query.text.trim();
+                (!query.is_empty()).then(|| query.to_string())
+            });
+        let display = dialog.display.text.trim().to_string();
+        let target = target.unwrap_or_default();
+        if target.is_empty() {
+            return;
+        }
+        let dialog = self.note_link_dialog.take().expect("note link dialog open");
+        if let Some(edit) = self.active_edit_for(dialog.target) {
+            crate::format::insert_wikilink(edit, &target, &display);
+            self.target_changed(dialog.target);
+        }
+        tx.focus(Self::target_focus_key(dialog.target), false);
     }
 
     pub fn open_link_dialog(&mut self) {
@@ -5500,6 +5568,7 @@ pub fn scenes() -> &'static [Scene] {
         ("hybrid-active-en", hybrid_active_en_scene),
         ("table", table_scene),
         ("table-en", table_en_scene),
+        ("html-en", html_en_scene),
         ("link-dialog-en", link_dialog_en_scene),
         ("image-dialog-en", image_dialog_en_scene),
         ("find-en", find_en_scene),
@@ -5681,6 +5750,14 @@ fn table_scene(s: &mut State) {
 fn table_en_scene(s: &mut State) {
     demo_en(s);
     open_demo_table(s);
+}
+
+fn html_en_scene(s: &mut State) {
+    demo_en(s);
+    s.mode = Mode::Preview;
+    s.editor = rich_editor(
+        "# HTML inline\n\nNormal text, <u>underlined text</u>, <span style=\"color:#e06c75\">red text</span> and <span style=\"color:blue\">blue text</span>.\n",
+    );
 }
 
 fn link_dialog_en_scene(s: &mut State) {
@@ -6084,6 +6161,38 @@ fn inline_spans(
     let mut i = 0;
     while i < line.len() {
         let rest = &line[i..];
+        if let Some(after) = rest.strip_prefix("<u>")
+            && let Some(end) = after.find("</u>")
+        {
+            let start = i + 3;
+            let finish = start + end;
+            if finish > start {
+                hide(base + i..base + start, out);
+                hide(base + finish..base + finish + 4, out);
+                out.push(MarkRange::new(base + start..base + finish, Mark::Underline));
+            }
+            i = finish + 4;
+            continue;
+        }
+        if let Some(after) = rest.strip_prefix("<span")
+            && let Some(gt) = after.find('>')
+            && let Some(color) = wikilink::html_color(&after[..gt])
+            && let Some(end) = after[gt + 1..].find("</span>")
+        {
+            let start = i + 5 + gt + 1;
+            let finish = start + end;
+            if finish > start {
+                hide(base + i..base + start, out);
+                hide(base + finish..base + finish + 7, out);
+                let hex = color.hex();
+                out.push(MarkRange::new(
+                    base + start..base + finish,
+                    Mark::Color(hex[..7].to_string()),
+                ));
+            }
+            i = finish + 7;
+            continue;
+        }
         if let Some(after) = rest.strip_prefix("[[")
             && let Some(end) = after.find("]]")
         {
@@ -6427,6 +6536,26 @@ mod tests {
         let marks = inline_marks("a **bold** and `code`\n", 0, "#000000", "#00ff00");
         assert!(marks.iter().any(|mark| matches!(mark.mark, Mark::Bold)));
         assert!(marks.iter().any(|mark| matches!(mark.mark, Mark::Code)));
+    }
+
+    #[test]
+    fn inline_marks_find_html_underline_and_color() {
+        let marks = inline_marks(
+            "a <u>under</u> <span style=\"color:#ff0000\">red</span>\n",
+            0,
+            "#000000",
+            "#00ff00",
+        );
+        assert!(
+            marks
+                .iter()
+                .any(|mark| matches!(mark.mark, Mark::Underline))
+        );
+        assert!(
+            marks
+                .iter()
+                .any(|mark| matches!(&mark.mark, Mark::Color(c) if c == "#ff0000"))
+        );
     }
 
     #[test]

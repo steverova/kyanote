@@ -19,7 +19,6 @@ pub enum Format {
     InlineCode,
     Mermaid,
     Callout,
-    Wikilink,
     Table,
     Rule,
     Undo,
@@ -43,7 +42,6 @@ pub fn apply(editor: &mut TextEdit, format: Format) {
         Format::InlineCode => wrap(editor, "`", "`"),
         Format::Mermaid => insert_block(editor, "```mermaid\nflowchart LR\n  A --> B\n```\n", 12),
         Format::Callout => insert_block(editor, "> [!note]\n> ", 13),
-        Format::Wikilink => wikilink(editor),
         Format::Table => table(editor),
         Format::Rule => rule(editor),
         Format::Undo => editor.undo(),
@@ -329,6 +327,23 @@ pub fn insert_link(editor: &mut TextEdit, label: &str, url: &str) {
     replace(editor, (a, b), text, None, Some(caret));
 }
 
+/// Replace the selection with `[[target]]` or `[[target|display]]`.
+pub fn insert_wikilink(editor: &mut TextEdit, target: &str, display: &str) {
+    let (a, b) = editor.range();
+    let target = target.trim();
+    if target.is_empty() {
+        return;
+    }
+    let display = display.trim();
+    let text = if display.is_empty() {
+        format!("[[{target}]]")
+    } else {
+        format!("[[{target}|{display}]]")
+    };
+    let caret = a + text.len();
+    replace(editor, (a, b), text, None, Some(caret));
+}
+
 /// Replace the selection with a Markdown image.
 pub fn insert_image(editor: &mut TextEdit, alt: &str, src: &str) {
     let (a, b) = editor.range();
@@ -336,23 +351,6 @@ pub fn insert_image(editor: &mut TextEdit, alt: &str, src: &str) {
     let text = format!("![{alt}]({})", src.trim());
     let caret = a + text.len();
     replace(editor, (a, b), text, None, Some(caret));
-}
-
-fn wikilink(editor: &mut TextEdit) {
-    let (a, b) = editor.range();
-    let selected = editor.text[a..b].to_string();
-    if selected.is_empty() {
-        replace(editor, (a, b), "[[]]".into(), None, Some(a + 2));
-    } else {
-        let text = format!("[[{selected}]]");
-        replace(
-            editor,
-            (a, b),
-            text.clone(),
-            Some((a, a + text.len())),
-            None,
-        );
-    }
 }
 
 fn table(editor: &mut TextEdit) {
@@ -564,12 +562,5 @@ mod tests {
         let mut editor = at("Hola\n\n", 6, 6);
         apply(&mut editor, Format::Table);
         assert_eq!(editor.text, "Hola\n\n|  |  |\n| --- | --- |\n|  |  |");
-    }
-
-    #[test]
-    fn wikilink_wraps_the_selection() {
-        let mut editor = at("Kyanote", 0, 7);
-        apply(&mut editor, Format::Wikilink);
-        assert_eq!(editor.text, "[[Kyanote]]");
     }
 }
