@@ -311,6 +311,7 @@ cargo run --release
 ## Build from source
 
 Requirements: a recent Rust toolchain and the platform dependencies required by Rune/winit
+(Rune is pinned to commit `45e2375`).
 (GPU drivers, a C toolchain, and the usual Linux windowing libraries). For Linux packaging you
 also need `appimagetool` (downloaded automatically by the script) and optionally ImageMagick.
 
