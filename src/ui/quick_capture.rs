@@ -18,6 +18,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
         .autofocus()
         .single_line()
         .w_full()
+        .label(t.quick_capture)
         .color(p.text)
         .placeholder(t.quick_capture_placeholder, p.faint)
         .caret(p.accent, p.accent.alpha(0.24))

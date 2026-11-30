@@ -59,6 +59,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
             )
             .key("hybrid-editor")
             .w_full()
+            .label(t.editor)
             .color(p.text)
             .caret(p.accent, p.accent.alpha(0.24))
             .on_edit(|s: &mut State| &mut s.hybrid_edit)

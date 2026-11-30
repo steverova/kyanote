@@ -369,6 +369,7 @@ pub struct State {
     pub loading: bool,
     pub dirty: bool,
     pub external_change: Option<String>,
+    highlight_due: Option<Instant>,
     pub edit_rev: u64,
     pub open_req: u64,
     pub switcher: Option<Switcher>,
@@ -573,6 +574,7 @@ pub fn init() -> State {
         loading: false,
         dirty: false,
         external_change: None,
+        highlight_due: None,
         edit_rev: 0,
         open_req: 0,
         switcher: None,
@@ -769,6 +771,14 @@ pub fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
         }
     }
     changed |= s.expire_copy_feedback(Instant::now());
+    if let Some(due) = s.highlight_due
+        && Instant::now() >= due
+    {
+        s.highlight_due = None;
+        s.highlight_editor();
+        s.request_images();
+        changed = true;
+    }
     if s.gutter_dirty
         && s.line_numbers
         && s.wrap_lines
@@ -3599,9 +3609,8 @@ hr{{border-color:#ccc}}\
             text: self.editor.text.clone(),
             rev: self.edit_rev,
         });
-        self.request_images();
+        self.highlight_due = Some(Instant::now() + Duration::from_millis(60));
         self.refresh_link_popup();
-        self.highlight_editor();
     }
 
     pub fn refresh_link_popup(&mut self) {

@@ -48,6 +48,7 @@ fn panel(s: &State, p: &Palette) -> El {
                 .key(format!("table-head-{column}"))
                 .single_line()
                 .w(150.0)
+                .label(format!("{} 1:{}", t.table, column + 1))
                 .color(p.text)
                 .on_edit(move |s: &mut State| {
                     &mut s.table_editor.as_mut().expect("table open").header[column]
@@ -75,6 +76,7 @@ fn panel(s: &State, p: &Palette) -> El {
                     .key(format!("table-{index}-{column}"))
                     .single_line()
                     .w(150.0)
+                    .label(format!("{} {}:{}", t.table, index + 2, column + 1))
                     .color(p.text)
                     .on_edit(move |s: &mut State| {
                         &mut s.table_editor.as_mut().expect("table open").rows[index][column]

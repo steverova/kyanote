@@ -71,10 +71,12 @@
 ## P4 — Quality
 
 - [ ] Virtualize Hybrid blocks for huge notes.
-- [ ] Incremental highlighting and indexing.
+- [x] Debounced syntax highlighting and image scans while typing.
+- [x] Persistent index for fast rescans.
 - [ ] Benchmarks for a 10k-note vault.
 - [ ] Golden screenshot tests per mode.
-- [ ] Accessibility audit and labels.
+- [x] Accessibility labels on text fields and table cells.
+- [ ] Accessibility audit and keyboard navigation pass.
 - [ ] More UI languages.
 - [ ] Configurable keyboard shortcuts.
 - [ ] Slash menu.
@@ -92,4 +94,5 @@
 - [x] Persistent `.kyanote/index.json` cache with mtime+size invalidation.
 - [x] Local version history snapshots with restore.
 - [x] External links/images open in the system browser; preview selection context menu.
+- [x] Debounced highlighting/images and accessibility labels.
 - [x] 117 tests passing; `fmt` and `clippy` clean.

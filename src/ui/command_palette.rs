@@ -20,6 +20,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
         .autofocus()
         .single_line()
         .w_full()
+        .label(t.commands)
         .color(p.text)
         .placeholder(t.command_placeholder, p.faint)
         .caret(p.accent, p.accent.alpha(0.24))

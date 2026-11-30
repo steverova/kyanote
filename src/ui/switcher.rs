@@ -18,6 +18,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
         .key("switcher-input")
         .autofocus()
         .w_full()
+        .label(t.search)
         .color(p.text)
         .placeholder(t.search_placeholder, p.faint)
         .caret(p.accent, p.accent.alpha(0.24))

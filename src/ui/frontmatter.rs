@@ -16,6 +16,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
         .key("frontmatter-input")
         .autofocus()
         .w_full()
+        .label(t.edit_properties)
         .color(p.text)
         .caret(p.accent, p.accent.alpha(0.24))
         .on_edit(|s: &mut State| s.frontmatter_editor.as_mut().expect("frontmatter open"));

@@ -339,6 +339,7 @@ fn source(s: &State, p: &Palette) -> El {
     let mut field = text_input(&s.editor, style)
         .key("editor")
         .w_full()
+        .label(s.t().editor)
         .color(p.text)
         .caret(p.accent, p.accent.alpha(0.24))
         .on_edit(|s: &mut State| &mut s.editor)
