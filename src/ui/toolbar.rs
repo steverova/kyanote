@@ -132,7 +132,13 @@ pub fn view(s: &State, p: &Palette) -> El {
             Format::Callout,
         ))
         .child(separator(p))
-        .child(tool("link", &icons::LINK, t.link, p, s, Format::Link))
+        .child(dialog_tool(
+            "link",
+            &icons::LINK,
+            t.link,
+            p,
+            |s: &mut State| s.open_link_dialog(),
+        ))
         .child(tool(
             "wikilink",
             &icons::LINK2,
@@ -141,7 +147,13 @@ pub fn view(s: &State, p: &Palette) -> El {
             s,
             Format::Wikilink,
         ))
-        .child(tool("image", &icons::IMAGE, t.image, p, s, Format::Image))
+        .child(dialog_tool(
+            "image",
+            &icons::IMAGE,
+            t.image,
+            p,
+            |s: &mut State| s.open_image_dialog(),
+        ))
         .child(tool("table", &icons::TABLE, t.table, p, s, Format::Table))
         .child(tool("rule", &icons::RULE, t.rule, p, s, Format::Rule))
         .child(separator(p))
@@ -178,7 +190,9 @@ fn tool(
     s: &State,
     format: Format,
 ) -> El {
-    let on = crate::format::active(&s.editor, format);
+    let on = s
+        .active_edit()
+        .is_some_and(|editor| crate::format::active(editor, format));
     let mut button = row()
         .key(key)
         .role("button")
@@ -195,6 +209,27 @@ fn tool(
         button = button.hover(p.hover);
     }
     button.child(icon(glyph, 15.0).color(if on { p.accent } else { p.muted }))
+}
+
+fn dialog_tool(
+    key: &'static str,
+    glyph: &'static Icon,
+    label: &str,
+    p: &Palette,
+    open: impl Fn(&mut State) + 'static,
+) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .help(label)
+        .size(27.0, 27.0)
+        .center()
+        .radius(5.0)
+        .hover(p.hover)
+        .on_press(open)
+        .micro_press()
+        .child(icon(glyph, 15.0).color(p.muted))
 }
 
 fn separator(p: &Palette) -> El {

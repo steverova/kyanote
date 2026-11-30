@@ -57,7 +57,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         .on_drop_files(|s: &mut State, paths, tx| s.import_files(paths, tx))
         .on_drop_hover(|s: &mut State, over, _| s.drop_hover = over)
         .child(tabs)
-        .children((s.mode == Mode::Source).then(|| super::toolbar::view(s, p)))
+        .children(matches!(s.mode, Mode::Source | Mode::Hybrid).then(|| super::toolbar::view(s, p)))
         .child(body)
 }
 
@@ -281,6 +281,11 @@ fn source(s: &State, p: &Palette) -> El {
         .caret(p.accent, p.accent.alpha(0.24))
         .on_edit(|s: &mut State| &mut s.editor)
         .on_input_change(|s: &mut State, _: &mut Tx| s.on_text_changed())
+        .on_input_paste(|s: &mut State, content, _: &mut Tx| {
+            content
+                .image()
+                .is_some_and(|image| s.paste_image(image.png().to_vec()))
+        })
         .on_input_selection(|s: &mut State, _: &mut Tx| s.refresh_link_popup())
         .on_input_key(|s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx| s.link_key(ev, tx))
         .on_submit(|s: &mut State, _: &mut Tx| {

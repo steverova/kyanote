@@ -46,6 +46,37 @@ impl Mode {
     }
 }
 
+/// Which text buffer a toolbar/modal action edits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditTarget {
+    Source,
+    HybridBlock(usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageTab {
+    File,
+    Url,
+}
+
+pub struct LinkDialog {
+    pub target: EditTarget,
+    pub label: TextEdit,
+    pub url: TextEdit,
+}
+
+pub struct ImageDialog {
+    pub target: EditTarget,
+    pub tab: ImageTab,
+    pub file: Option<PathBuf>,
+    pub url: TextEdit,
+    pub alt: TextEdit,
+}
+
+struct PendingImage {
+    target: EditTarget,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThemeSetting {
     System,
@@ -329,6 +360,9 @@ pub struct State {
     pub split: Option<SplitPreview>,
     pub palette: Option<PaletteState>,
     pub frontmatter_editor: Option<TextEdit>,
+    pub link_dialog: Option<LinkDialog>,
+    pub image_dialog: Option<ImageDialog>,
+    pending_image: Option<PendingImage>,
     pub hybrid_active: Option<usize>,
     pub hybrid_edit: TextEdit,
     pub hybrid_range: (usize, usize),
@@ -522,6 +556,9 @@ pub fn init() -> State {
         palette: None,
         frontmatter_editor: None,
         frontmatter_range: None,
+        link_dialog: None,
+        image_dialog: None,
+        pending_image: None,
         hybrid_active: None,
         hybrid_edit: rich_editor(""),
         hybrid_range: (0, 0),
@@ -713,6 +750,14 @@ pub fn poll(s: &mut State, _t: f64, tx: &mut Tx) -> bool {
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.link_dialog.is_some() || s.image_dialog.is_some() {
+        if ev.key == Key::Escape {
+            s.link_dialog = None;
+            s.image_dialog = None;
+            return true;
+        }
+        return false;
+    }
     if s.rename.is_some() || s.confirm.is_some() || s.new_folder.is_some() {
         if ev.key == Key::Escape {
             s.rename = None;
@@ -2417,8 +2462,25 @@ impl State {
         }
         self.io.send(Command::ImportFiles {
             paths: paths.to_vec(),
+            dir: self.note_dir(),
         });
         self.drop_hover = false;
+    }
+
+    /// Save a clipboard image next to the note and insert its embed at the active caret.
+    pub fn paste_image(&mut self, png: Vec<u8>) -> bool {
+        if self.root.is_none() || png.is_empty() {
+            return false;
+        }
+        self.pending_image = Some(PendingImage {
+            target: self.insert_target(),
+        });
+        self.io.send(Command::ImportClipboardImage {
+            png,
+            dir: self.note_dir(),
+            alt: String::new(),
+        });
+        true
     }
 
     pub fn open_graph(&mut self, global: bool) {
@@ -2695,6 +2757,54 @@ hr{{border-color:#ccc}}\
         );
     }
 
+    /// Move focus through table cells with Tab / Shift+Tab, adding a row from the last cell.
+    pub fn table_tab(&mut self, row: Option<usize>, column: usize, shift: bool, tx: &mut Tx) {
+        let Some(editor) = &mut self.table_editor else {
+            return;
+        };
+        let columns = editor.header.len();
+        if columns == 0 {
+            return;
+        }
+        let rows = editor.rows.len();
+        let next = if shift {
+            match row {
+                None if column > 0 => Some((None, column - 1)),
+                None => None,
+                Some(0) if column > 0 => Some((Some(0), column - 1)),
+                Some(0) => Some((None, columns - 1)),
+                Some(index) if column > 0 => Some((Some(index), column - 1)),
+                Some(index) => Some((Some(index - 1), columns - 1)),
+            }
+        } else {
+            match row {
+                None if column + 1 < columns => Some((None, column + 1)),
+                None if rows > 0 => Some((Some(0), 0)),
+                None => {
+                    editor
+                        .rows
+                        .push((0..columns).map(|_| TextEdit::new("")).collect());
+                    Some((Some(0), 0))
+                }
+                Some(index) if column + 1 < columns => Some((Some(index), column + 1)),
+                Some(index) if index + 1 < rows => Some((Some(index + 1), 0)),
+                Some(_) => {
+                    editor
+                        .rows
+                        .push((0..columns).map(|_| TextEdit::new("")).collect());
+                    Some((Some(rows), 0))
+                }
+            }
+        };
+        if let Some((next_row, next_column)) = next {
+            let key = match next_row {
+                Some(index) => format!("table-{index}-{next_column}"),
+                None => format!("table-head-{next_column}"),
+            };
+            tx.focus_when_shown(key, false);
+        }
+    }
+
     pub fn open_frontmatter_editor(&mut self) {
         let front = crate::frontmatter::parse(&self.editor.text);
         self.frontmatter_range = front
@@ -2930,13 +3040,179 @@ hr{{border-color:#ccc}}\
         }
     }
 
+    /// Where toolbar and dialog edits go: the source buffer, or the active Hybrid block.
+    /// `None` in Hybrid with no block selected, so toolbar actions do not edit hidden text.
+    pub fn edit_target(&self) -> Option<EditTarget> {
+        match self.mode {
+            Mode::Hybrid => self.hybrid_active.map(EditTarget::HybridBlock),
+            _ => Some(EditTarget::Source),
+        }
+    }
+
+    /// Where paste/drop/imports go even when Hybrid has no block active.
+    pub fn insert_target(&self) -> EditTarget {
+        self.edit_target().unwrap_or(EditTarget::Source)
+    }
+
+    pub fn active_edit(&self) -> Option<&TextEdit> {
+        match self.edit_target()? {
+            EditTarget::Source => Some(&self.editor),
+            EditTarget::HybridBlock(_) => Some(&self.hybrid_edit),
+        }
+    }
+
+    fn active_edit_mut(&mut self) -> Option<&mut TextEdit> {
+        match self.edit_target()? {
+            EditTarget::Source => Some(&mut self.editor),
+            EditTarget::HybridBlock(_) => Some(&mut self.hybrid_edit),
+        }
+    }
+
+    fn active_focus_key(&self) -> &'static str {
+        match self.edit_target() {
+            Some(EditTarget::HybridBlock(_)) => "hybrid-editor",
+            _ => "editor",
+        }
+    }
+
+    fn target_focus_key(target: EditTarget) -> &'static str {
+        match target {
+            EditTarget::HybridBlock(_) => "hybrid-editor",
+            EditTarget::Source => "editor",
+        }
+    }
+
+    fn target_changed(&mut self, target: EditTarget) {
+        match target {
+            EditTarget::Source => self.on_text_changed(),
+            EditTarget::HybridBlock(_) => self.hybrid_changed(),
+        }
+    }
+
+    /// Insert text at the active caret/selection. Used by drops, imports, and image dialogs.
+    pub fn insert_into_target(&mut self, target: EditTarget, text: &str, tx: &mut Tx) {
+        match target {
+            EditTarget::Source => {
+                self.editor.insert(text);
+                self.on_text_changed();
+            }
+            EditTarget::HybridBlock(_) => {
+                self.hybrid_edit.insert(text);
+                self.hybrid_changed();
+            }
+        }
+        tx.focus(Self::target_focus_key(target), false);
+    }
+
     pub fn apply_format(&mut self, format: Format, tx: &mut Tx) {
         if self.current.is_none() {
             return;
         }
-        format::apply(&mut self.editor, format);
-        self.on_text_changed();
-        tx.focus("editor", false);
+        let Some(target) = self.edit_target() else {
+            return;
+        };
+        if let Some(edit) = self.active_edit_mut() {
+            format::apply(edit, format);
+        }
+        self.target_changed(target);
+        tx.focus(self.active_focus_key(), false);
+    }
+
+    pub fn open_link_dialog(&mut self) {
+        let Some(target) = self.edit_target() else {
+            return;
+        };
+        let label = self
+            .active_edit()
+            .map(|edit| {
+                let (a, b) = edit.range();
+                edit.text[a..b].to_string()
+            })
+            .unwrap_or_default();
+        self.link_dialog = Some(LinkDialog {
+            target,
+            label: TextEdit::new(label),
+            url: TextEdit::new(""),
+        });
+    }
+
+    pub fn open_image_dialog(&mut self) {
+        let Some(target) = self.edit_target() else {
+            return;
+        };
+        self.image_dialog = Some(ImageDialog {
+            target,
+            tab: ImageTab::File,
+            file: None,
+            url: TextEdit::new(""),
+            alt: TextEdit::new(""),
+        });
+    }
+
+    pub fn submit_link(&mut self, tx: &mut Tx) {
+        let Some(dialog) = self.link_dialog.take() else {
+            return;
+        };
+        let url = dialog.url.text.trim().to_string();
+        if url.is_empty() {
+            self.link_dialog = Some(dialog);
+            return;
+        }
+        let label = dialog.label.text.trim().to_string();
+        let Some(edit) = self.active_edit_for(dialog.target) else {
+            return;
+        };
+        crate::format::insert_link(edit, &label, &url);
+        self.target_changed(dialog.target);
+        tx.focus(Self::target_focus_key(dialog.target), false);
+    }
+
+    pub fn submit_image(&mut self, tx: &mut Tx) {
+        let Some(dialog) = self.image_dialog.take() else {
+            return;
+        };
+        let alt = dialog.alt.text.trim().to_string();
+        match dialog.tab {
+            ImageTab::Url => {
+                let url = dialog.url.text.trim().to_string();
+                if url.is_empty() {
+                    self.image_dialog = Some(dialog);
+                    return;
+                }
+                if let Some(edit) = self.active_edit_for(dialog.target) {
+                    crate::format::insert_image(edit, &alt, &url);
+                }
+                self.target_changed(dialog.target);
+                tx.focus(Self::target_focus_key(dialog.target), false);
+            }
+            ImageTab::File => {
+                let Some(path) = dialog.file else {
+                    self.image_dialog = Some(dialog);
+                    return;
+                };
+                let dir = self.note_dir();
+                self.pending_image = Some(PendingImage {
+                    target: dialog.target,
+                });
+                self.io.send(Command::ImportImage { path, dir, alt });
+            }
+        }
+    }
+
+    fn active_edit_for(&mut self, target: EditTarget) -> Option<&mut TextEdit> {
+        match target {
+            EditTarget::Source => Some(&mut self.editor),
+            EditTarget::HybridBlock(_) => Some(&mut self.hybrid_edit),
+        }
+    }
+
+    /// Parent folder of the current note, relative to the vault root (`""` at the root).
+    pub fn note_dir(&self) -> String {
+        self.current
+            .as_deref()
+            .and_then(|path| path.rsplit_once('/'))
+            .map(|(dir, _)| dir.to_string())
+            .unwrap_or_default()
     }
 
     pub fn highlight_editor(&mut self) {
@@ -3700,9 +3976,13 @@ hr{{border-color:#ccc}}\
             Event::Imported { links } => {
                 if self.current.is_some() && !links.is_empty() {
                     let text = format!("\n{}\n", links.join("\n"));
-                    self.editor.insert(&text);
-                    self.on_text_changed();
-                    tx.focus("editor", false);
+                    let target = self.insert_target();
+                    self.insert_into_target(target, &text, tx);
+                }
+            }
+            Event::ImageImported { markdown } => {
+                if let Some(pending) = self.pending_image.take() {
+                    self.insert_into_target(pending.target, &markdown, tx);
                 }
             }
             Event::SearchResults { req, hits } => {
@@ -3950,6 +4230,8 @@ pub fn scenes() -> &'static [Scene] {
         ("hybrid-en", hybrid_en_scene),
         ("table", table_scene),
         ("table-en", table_en_scene),
+        ("link-dialog-en", link_dialog_en_scene),
+        ("image-dialog-en", image_dialog_en_scene),
     ]
 }
 
@@ -4091,6 +4373,19 @@ fn table_scene(s: &mut State) {
 fn table_en_scene(s: &mut State) {
     demo_en(s);
     open_demo_table(s);
+}
+
+fn link_dialog_en_scene(s: &mut State) {
+    demo_en(s);
+    s.mode = Mode::Source;
+    s.editor.set_selection(2, 9);
+    s.open_link_dialog();
+}
+
+fn image_dialog_en_scene(s: &mut State) {
+    demo_en(s);
+    s.mode = Mode::Source;
+    s.open_image_dialog();
 }
 
 fn no_panel_scene(s: &mut State) {

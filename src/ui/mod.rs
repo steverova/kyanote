@@ -16,6 +16,7 @@ pub mod font_picker;
 pub mod frontmatter;
 pub mod graph;
 pub mod hybrid;
+pub mod insert_dialog;
 pub mod link_popup;
 pub mod markdown;
 pub mod menu;

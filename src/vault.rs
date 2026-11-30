@@ -95,6 +95,17 @@ pub enum Command {
     },
     ImportFiles {
         paths: Vec<PathBuf>,
+        dir: String,
+    },
+    ImportImage {
+        path: PathBuf,
+        dir: String,
+        alt: String,
+    },
+    ImportClipboardImage {
+        png: Vec<u8>,
+        dir: String,
+        alt: String,
     },
     WriteExternal {
         path: PathBuf,
@@ -188,6 +199,9 @@ pub enum Event {
     },
     Imported {
         links: Vec<String>,
+    },
+    ImageImported {
+        markdown: String,
     },
     Exported {
         path: PathBuf,
@@ -389,10 +403,22 @@ fn handle(
             Ok(()) => emit(events, wake, Event::Exported { path }),
             Err(err) => emit(events, wake, Event::Error(err)),
         },
-        Command::ImportFiles { paths } => match import_files(root.as_deref(), &paths) {
+        Command::ImportFiles { paths, dir } => match import_files(root.as_deref(), &paths, &dir) {
             Ok(links) => emit(events, wake, Event::Imported { links }),
             Err(err) => emit(events, wake, Event::Error(err)),
         },
+        Command::ImportImage { path, dir, alt } => {
+            match import_image(root.as_deref(), &path, &dir, &alt) {
+                Ok(markdown) => emit(events, wake, Event::ImageImported { markdown }),
+                Err(err) => emit(events, wake, Event::Error(err)),
+            }
+        }
+        Command::ImportClipboardImage { png, dir, alt } => {
+            match import_clipboard_image(root.as_deref(), &png, &dir, &alt) {
+                Ok(markdown) => emit(events, wake, Event::ImageImported { markdown }),
+                Err(err) => emit(events, wake, Event::Error(err)),
+            }
+        }
         Command::Ensure {
             name,
             template,
@@ -602,34 +628,14 @@ fn read_note(root: Option<&Path>, path: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-fn import_files(root: Option<&Path>, paths: &[PathBuf]) -> Result<Vec<String>, String> {
+fn import_files(root: Option<&Path>, paths: &[PathBuf], dir: &str) -> Result<Vec<String>, String> {
     let root = root.ok_or_else(|| "No hay un vault abierto".to_string())?;
     let mut links = Vec::new();
     for path in paths {
         if !path.is_file() {
             continue;
         }
-        let relative = path
-            .strip_prefix(root)
-            .ok()
-            .map(|path| path.to_string_lossy().replace('\\', "/"));
-        let rel = if let Some(relative) = relative {
-            relative
-        } else {
-            let name = path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "adjunto".into());
-            let rel = unique_attachment(root, &name);
-            let full = root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
-            if let Some(parent) = full.parent() {
-                fs::create_dir_all(parent)
-                    .map_err(|err| format!("No se pudo crear {}: {err}", parent.display()))?;
-            }
-            fs::copy(path, &full)
-                .map_err(|err| format!("No se pudo copiar {}: {err}", path.display()))?;
-            rel
-        };
+        let rel = copy_into_vault(root, path, dir)?;
         let rel = rel.trim_start_matches("./").to_string();
         if wikilink::is_image(&rel) {
             links.push(format!("![[{rel}]]"));
@@ -642,18 +648,83 @@ fn import_files(root: Option<&Path>, paths: &[PathBuf]) -> Result<Vec<String>, S
     Ok(links)
 }
 
-fn unique_attachment(root: &Path, name: &str) -> String {
+fn import_image(root: Option<&Path>, path: &Path, dir: &str, alt: &str) -> Result<String, String> {
+    let root = root.ok_or_else(|| "No hay un vault abierto".to_string())?;
+    if !path.is_file() {
+        return Err(format!("No se encontró {}", path.display()));
+    }
+    let rel = copy_into_vault(root, path, dir)?;
+    let rel = rel.trim_start_matches("./");
+    Ok(image_markdown(rel, alt))
+}
+
+fn import_clipboard_image(
+    root: Option<&Path>,
+    png: &[u8],
+    dir: &str,
+    alt: &str,
+) -> Result<String, String> {
+    let root = root.ok_or_else(|| "No hay un vault abierto".to_string())?;
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|time| time.as_secs())
+        .unwrap_or(0);
+    let rel = unique_attachment(root, dir, &format!("pasted-{stamp}.png"));
+    let full = root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+    if let Some(parent) = full.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|err| format!("No se pudo crear {}: {err}", parent.display()))?;
+    }
+    fs::write(&full, png).map_err(|err| format!("No se pudo guardar la imagen pegada: {err}"))?;
+    Ok(image_markdown(&rel, alt))
+}
+
+fn image_markdown(rel: &str, alt: &str) -> String {
+    let alt = alt.trim().replace('|', "·").replace("]]", ")");
+    if alt.is_empty() {
+        format!("![[{rel}]]")
+    } else {
+        format!("![[{rel}|{alt}]]")
+    }
+}
+
+/// Copy an external file into `dir` inside the vault, or keep an in-vault path as it is.
+fn copy_into_vault(root: &Path, path: &Path, dir: &str) -> Result<String, String> {
+    if let Ok(relative) = path.strip_prefix(root) {
+        return Ok(relative.to_string_lossy().replace('\\', "/"));
+    }
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "adjunto".into());
+    let rel = unique_attachment(root, dir, &name);
+    let full = root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+    if let Some(parent) = full.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|err| format!("No se pudo crear {}: {err}", parent.display()))?;
+    }
+    fs::copy(path, &full).map_err(|err| format!("No se pudo copiar {}: {err}", path.display()))?;
+    Ok(rel)
+}
+
+fn unique_attachment(root: &Path, dir: &str, name: &str) -> String {
     let (stem, extension) = match name.rsplit_once('.') {
         Some((stem, extension)) => (stem, format!(".{extension}")),
         None => (name, String::new()),
     };
-    let mut candidate = format!("Adjuntos/{stem}{extension}");
+    let dir = dir.trim_matches('/');
+    let prefix = if dir.is_empty() {
+        String::new()
+    } else {
+        format!("{dir}/")
+    };
+    let mut candidate = format!("{prefix}{stem}{extension}");
     let mut index = 2;
     while root
         .join(candidate.replace('/', std::path::MAIN_SEPARATOR_STR))
         .exists()
     {
-        candidate = format!("Adjuntos/{stem} {index}{extension}");
+        candidate = format!("{prefix}{stem} {index}{extension}");
         index += 1;
     }
     candidate
@@ -1591,6 +1662,7 @@ mod import_tests {
         io.send(Command::OpenVault(dir.clone()));
         io.send(Command::ImportFiles {
             paths: vec![external.clone()],
+            dir: "Notas".into(),
         });
 
         let start = Instant::now();
@@ -1603,18 +1675,112 @@ mod import_tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         let link = link.expect("the import lands");
-        assert!(link.starts_with("![[Adjuntos/"), "{link}");
+        assert!(link.starts_with("![[Notas/"), "{link}");
         assert!(
-            dir.join("Adjuntos")
-                .join(
-                    link.trim_start_matches("![[Adjuntos/")
-                        .trim_end_matches("]]")
-                )
+            dir.join("Notas")
+                .join(link.trim_start_matches("![[Notas/").trim_end_matches("]]"))
                 .exists()
         );
 
         drop(io);
         let _ = fs::remove_file(external);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn images_are_copied_next_to_the_note_with_alt_text() {
+        let dir = std::env::temp_dir().join(format!("kyanote-image-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let external =
+            std::env::temp_dir().join(format!("kyanote-photo-{}.png", std::process::id()));
+        fs::write(&external, [137u8, 80, 78, 71]).unwrap();
+
+        let mut io = VaultIo::new();
+        io.spawn(Arc::new(|| {}));
+        io.send(Command::OpenVault(dir.clone()));
+        io.send(Command::ImportImage {
+            path: external.clone(),
+            dir: "Notas".into(),
+            alt: "Team photo".into(),
+        });
+
+        let start = Instant::now();
+        let mut markdown = None;
+        while start.elapsed() < Duration::from_secs(6) {
+            if let Some(Event::ImageImported { markdown: value }) = io.try_recv() {
+                markdown = Some(value);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let markdown = markdown.expect("the image import lands");
+        assert!(markdown.starts_with("![[Notas/"), "{markdown}");
+        assert!(markdown.ends_with("|Team photo]]"), "{markdown}");
+        let name = markdown
+            .trim_start_matches("![[Notas/")
+            .split('|')
+            .next()
+            .unwrap();
+        assert!(dir.join("Notas").join(name).is_file());
+
+        // Importing the same file again must not overwrite the first copy.
+        io.send(Command::ImportImage {
+            path: external.clone(),
+            dir: "Notas".into(),
+            alt: String::new(),
+        });
+        let start = Instant::now();
+        let mut second = None;
+        while start.elapsed() < Duration::from_secs(6) {
+            if let Some(Event::ImageImported { markdown: value }) = io.try_recv() {
+                second = Some(value);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let second = second.expect("the second import lands");
+        assert_ne!(second, markdown);
+        assert!(second.contains(" 2.png]]"), "{second}");
+
+        drop(io);
+        let _ = fs::remove_file(external);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clipboard_images_are_saved_next_to_the_note() {
+        let dir = std::env::temp_dir().join(format!("kyanote-paste-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let mut io = VaultIo::new();
+        io.spawn(Arc::new(|| {}));
+        io.send(Command::OpenVault(dir.clone()));
+        io.send(Command::ImportClipboardImage {
+            png: vec![137, 80, 78, 71],
+            dir: "Notas".into(),
+            alt: String::new(),
+        });
+
+        let start = Instant::now();
+        let mut markdown = None;
+        while start.elapsed() < Duration::from_secs(6) {
+            if let Some(Event::ImageImported { markdown: value }) = io.try_recv() {
+                markdown = Some(value);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let markdown = markdown.expect("the clipboard image lands");
+        assert!(markdown.starts_with("![[Notas/pasted-"), "{markdown}");
+        assert!(markdown.ends_with(".png]]"), "{markdown}");
+        let name = markdown
+            .trim_start_matches("![[Notas/")
+            .trim_end_matches("]]");
+        assert!(dir.join("Notas").join(name).is_file());
+
+        drop(io);
         let _ = fs::remove_dir_all(&dir);
     }
 }

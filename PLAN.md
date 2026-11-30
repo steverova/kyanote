@@ -33,8 +33,11 @@ Shipped and exercised by tests:
 - Tabs with independent buffers, close, reorder from the context menu, and split preview.
 - Create, delete, rename, and move notes; wikilinks are rewritten when files move.
 - Markdown editor with autosave, syntax highlighting, and Source / Hybrid / Preview modes.
-- Source toolbar with inline-format toggles and block formats.
+- Source and Hybrid toolbar with inline-format toggles and block formats; toolbar actions target
+  the active Hybrid block.
 - Hybrid block editing and a cell-grid table editor.
+- Link/image insert modals, alt text, native file picking, and images copied next to the note.
+- Obsidian-style table insertion (standalone 2×2 block, caret in the first cell, Tab navigation).
 - Line numbers and soft wrapping independently, with the gutter following wrapped lines.
 - Wikilinks, autocomplete, backlinks, tags, and local/global graph.
 - Full-text search, quick switcher, command palette, back/forward history, daily notes.

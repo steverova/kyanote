@@ -1,7 +1,7 @@
 //! Grid editor for a GFM table: each cell is a text field.
 
 use rune::tok::type_;
-use rune::{El, TextStyle, Tx, col, el, icon, row, text, text_input};
+use rune::{El, Key, TextStyle, Tx, col, el, icon, row, text, text_input};
 
 use crate::icons;
 use crate::motion::MicroMotion;
@@ -26,6 +26,14 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                 .color(p.text)
                 .on_edit(move |s: &mut State| {
                     &mut s.table_editor.as_mut().expect("table open").header[column]
+                })
+                .on_input_key(move |s: &mut State, ev, tx| {
+                    if ev.key == Key::Tab {
+                        s.table_tab(None, column, ev.mods.shift, tx);
+                        true
+                    } else {
+                        false
+                    }
                 }),
         );
     }
@@ -42,6 +50,14 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                     .color(p.text)
                     .on_edit(move |s: &mut State| {
                         &mut s.table_editor.as_mut().expect("table open").rows[index][column]
+                    })
+                    .on_input_key(move |s: &mut State, ev, tx| {
+                        if ev.key == Key::Tab {
+                            s.table_tab(Some(index), column, ev.mods.shift, tx);
+                            true
+                        } else {
+                            false
+                        }
                     }),
             );
         }

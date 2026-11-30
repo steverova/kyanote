@@ -56,6 +56,11 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
             .caret(p.accent, p.accent.alpha(0.24))
             .on_edit(|s: &mut State| &mut s.hybrid_edit)
             .on_input_change(|s: &mut State, _: &mut Tx| s.hybrid_changed())
+            .on_input_paste(|s: &mut State, content, _: &mut Tx| {
+                content
+                    .image()
+                    .is_some_and(|image| s.paste_image(image.png().to_vec()))
+            })
             .on_input_key(|s: &mut State, ev: &rune::KeyEvent, _: &mut Tx| {
                 if ev.key == rune::Key::Escape {
                     s.hybrid_active = None;

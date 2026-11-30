@@ -20,9 +20,7 @@ pub enum Format {
     CodeBlock,
     Mermaid,
     Callout,
-    Link,
     Wikilink,
-    Image,
     Table,
     Rule,
     Undo,
@@ -47,9 +45,7 @@ pub fn apply(editor: &mut TextEdit, format: Format) {
         Format::CodeBlock => code_block(editor),
         Format::Mermaid => insert_block(editor, "```mermaid\nflowchart LR\n  A --> B\n```\n", 12),
         Format::Callout => insert_block(editor, "> [!note]\n> ", 13),
-        Format::Link => link(editor),
         Format::Wikilink => wikilink(editor),
-        Format::Image => image(editor),
         Format::Table => table(editor),
         Format::Rule => rule(editor),
         Format::Undo => editor.undo(),
@@ -325,15 +321,25 @@ fn code_block(editor: &mut TextEdit) {
     }
 }
 
-fn link(editor: &mut TextEdit) {
+/// Replace the selection with `[label](url)`. An empty label uses the URL as the visible text.
+pub fn insert_link(editor: &mut TextEdit, label: &str, url: &str) {
     let (a, b) = editor.range();
-    let selected = editor.text[a..b].to_string();
-    if selected.is_empty() {
-        replace(editor, (a, b), "[]()".into(), None, Some(a + 1));
-    } else {
-        let text = format!("[{selected}]()");
-        replace(editor, (a, b), text, None, Some(b + 3));
-    }
+    let label = label.trim();
+    let url = url.trim();
+    let label = if label.is_empty() { url } else { label };
+    let label = label.replace(']', "\\]");
+    let text = format!("[{label}]({url})");
+    let caret = a + text.len();
+    replace(editor, (a, b), text, None, Some(caret));
+}
+
+/// Replace the selection with a Markdown image.
+pub fn insert_image(editor: &mut TextEdit, alt: &str, src: &str) {
+    let (a, b) = editor.range();
+    let alt = alt.trim().replace(']', "\\]");
+    let text = format!("![{alt}]({})", src.trim());
+    let caret = a + text.len();
+    replace(editor, (a, b), text, None, Some(caret));
 }
 
 fn wikilink(editor: &mut TextEdit) {
@@ -353,21 +359,31 @@ fn wikilink(editor: &mut TextEdit) {
     }
 }
 
-fn image(editor: &mut TextEdit) {
-    let (a, b) = editor.range();
-    let selected = editor.text[a..b].to_string();
-    if selected.is_empty() {
-        replace(editor, (a, b), "![]()".into(), None, Some(a + 4));
-    } else {
-        let text = format!("![{selected}]()");
-        replace(editor, (a, b), text, None, Some(b + 4));
-    }
-}
-
 fn table(editor: &mut TextEdit) {
     let (a, b) = editor.range();
-    let text = "\n|  |  |\n| --- | --- |\n|  |  |\n".to_string();
-    replace(editor, (a, b), text, None, Some(a + 1));
+    let text = editor.text.clone();
+    let before = &text[..a];
+    let after = &text[b..];
+    let mut insert = String::new();
+    if !before.is_empty() && !before.ends_with("\n\n") {
+        if before.ends_with('\n') {
+            insert.push('\n');
+        } else {
+            insert.push_str("\n\n");
+        }
+    }
+    let start = insert.len();
+    insert.push_str("|  |  |\n| --- | --- |\n|  |  |");
+    // Leave the caret inside the first header cell, like Obsidian's table command.
+    let caret = a + start + 2;
+    if !after.is_empty() && !after.starts_with("\n\n") {
+        if after.starts_with('\n') {
+            insert.push('\n');
+        } else {
+            insert.push_str("\n\n");
+        }
+    }
+    replace(editor, (a, b), insert, None, Some(caret));
 }
 
 fn rule(editor: &mut TextEdit) {
@@ -511,10 +527,40 @@ mod tests {
     }
 
     #[test]
-    fn link_keeps_the_selection_as_the_label() {
-        let mut editor = at("Kyanote", 0, 7);
-        apply(&mut editor, Format::Link);
-        assert_eq!(editor.text, "[Kyanote]()");
+    fn insert_link_keeps_the_selection_as_the_label() {
+        let mut editor = at("Kyanote rocks", 0, 7);
+        insert_link(&mut editor, "Kyanote", "https://kyanote.app");
+        assert_eq!(editor.text, "[Kyanote](https://kyanote.app) rocks");
+        assert_eq!(editor.range(), (30, 30));
+    }
+
+    #[test]
+    fn insert_link_without_a_label_uses_the_url() {
+        let mut editor = at("", 0, 0);
+        insert_link(&mut editor, "", "https://kyanote.app");
+        assert_eq!(editor.text, "[https://kyanote.app](https://kyanote.app)");
+    }
+
+    #[test]
+    fn insert_image_replaces_the_selection() {
+        let mut editor = at("caption", 0, 7);
+        insert_image(&mut editor, "Logo", "logo.png");
+        assert_eq!(editor.text, "![Logo](logo.png)");
+    }
+
+    #[test]
+    fn table_is_a_clean_block_with_the_caret_in_the_first_cell() {
+        let mut editor = at("Hola", 4, 4);
+        apply(&mut editor, Format::Table);
+        assert_eq!(editor.text, "Hola\n\n|  |  |\n| --- | --- |\n|  |  |");
+        assert_eq!(editor.range().0, 8, "caret sits in the first header cell");
+    }
+
+    #[test]
+    fn table_after_a_blank_line_does_not_add_extra_newlines() {
+        let mut editor = at("Hola\n\n", 6, 6);
+        apply(&mut editor, Format::Table);
+        assert_eq!(editor.text, "Hola\n\n|  |  |\n| --- | --- |\n|  |  |");
     }
 
     #[test]

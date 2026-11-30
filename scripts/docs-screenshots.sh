@@ -8,8 +8,8 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$OUT"
 
-scenes=(demo-en source-en table-en board-en search-en palette-en settings-en graph-en)
-names=(preview source table-editor board search command-palette settings graph)
+scenes=(demo-en source-en table-en board-en search-en palette-en settings-en graph-en link-dialog-en image-dialog-en)
+names=(preview source table-editor board search command-palette settings graph link-dialog image-dialog)
 
 for i in "${!scenes[@]}"; do
   scene="${scenes[$i]}"

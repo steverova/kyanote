@@ -586,6 +586,149 @@ fn e2e_wrapped_gutter_keeps_numbers_on_source_lines() {
 }
 
 #[test]
+fn e2e_hybrid_keeps_the_toolbar_and_formats_the_active_block() {
+    let mut app = E2e::new("hybrid-toolbar", &[("Nota.md", "# Welcome back\n\nBody\n")]);
+    app.open_note("Nota.md");
+    app.source_mode();
+    app.state_mut().set_mode(Mode::Hybrid);
+    app.refresh();
+    assert!(
+        app.rt().find("format-toolbar").is_some(),
+        "hybrid keeps the toolbar"
+    );
+    app.click("hybrid-block-0");
+    assert_eq!(app.state().hybrid_active, Some(0));
+    app.state_mut().hybrid_edit.set_selection(2, 9);
+    app.click("bold");
+    assert!(
+        app.state().hybrid_edit.text.contains("**Welcome**"),
+        "the active block is formatted"
+    );
+    assert!(
+        app.state().editor.text.contains("**Welcome**"),
+        "the block is synced to the note"
+    );
+}
+
+#[test]
+fn e2e_link_modal_inserts_into_the_editor() {
+    let mut app = E2e::new("link-modal", &[("Nota.md", "# Hola\n")]);
+    app.open_note("Nota.md");
+    app.source_mode();
+    app.state_mut().editor.set_selection(2, 6);
+    app.refresh();
+    app.click("link");
+    assert!(app.state().link_dialog.is_some(), "the link modal opens");
+    assert_eq!(
+        app.state().link_dialog.as_ref().unwrap().label.text,
+        "Hola",
+        "the selection prefills the label"
+    );
+    app.type_text("https://example.com");
+    app.click("link-insert");
+    assert!(
+        app.state()
+            .editor
+            .text
+            .contains("[Hola](https://example.com)"),
+        "the link is inserted"
+    );
+    assert!(app.state().link_dialog.is_none());
+}
+
+#[test]
+fn e2e_image_modal_inserts_a_url() {
+    let mut app = E2e::new("image-modal", &[("Nota.md", "# Hola\n")]);
+    app.open_note("Nota.md");
+    app.source_mode();
+    app.click("image");
+    assert!(app.state().image_dialog.is_some(), "the image modal opens");
+    app.click("image-tab-url");
+    app.type_text("https://example.com/logo.png");
+    app.click("image-alt");
+    app.type_text("Logo");
+    app.click("image-insert");
+    assert!(
+        app.state()
+            .editor
+            .text
+            .contains("![Logo](https://example.com/logo.png)"),
+        "the image is inserted"
+    );
+    assert!(app.state().image_dialog.is_none());
+}
+
+#[test]
+fn e2e_table_toolbar_inserts_a_clean_block() {
+    let mut app = E2e::new("table-insert", &[("Nota.md", "Hola\n")]);
+    app.open_note("Nota.md");
+    app.source_mode();
+    let end = app.state().editor.text.len();
+    app.state_mut().editor.set_caret(end);
+    app.refresh();
+    app.click("table");
+    let text = app.state().editor.text.clone();
+    assert!(
+        text.contains("\n\n|  |  |\n| --- | --- |\n|  |  |"),
+        "{text:?}"
+    );
+    assert!(
+        text.ends_with("|  |  |"),
+        "the table ends as its own block: {text:?}"
+    );
+}
+
+#[test]
+fn e2e_image_file_import_lands_next_to_the_note() {
+    let mut app = E2e::new("image-file", &[("Notas/Nota.md", "# Hola\n")]);
+    app.state_mut().expanded.insert("Notas".into());
+    app.state_mut().rebuild_rows();
+    app.refresh();
+    app.open_note("Notas/Nota.md");
+    app.source_mode();
+    let end = app.state().editor.text.len();
+    app.state_mut().editor.set_caret(end);
+    app.refresh();
+    let source = std::env::temp_dir().join(format!("kyanote-e2e-image-{}.png", std::process::id()));
+    fs::write(&source, [137u8, 80, 78, 71]).unwrap();
+
+    app.click("image");
+    app.click("image-choose-file");
+    app.frame();
+    assert!(
+        app.rt().file_dialog().is_some(),
+        "the image picker opens a file dialog"
+    );
+    app.rt().resolve_file_dialog(Some(source.clone())).unwrap();
+    app.frame();
+    assert_eq!(
+        app.state()
+            .image_dialog
+            .as_ref()
+            .and_then(|dialog| dialog.file.as_ref()),
+        Some(&source)
+    );
+    app.click("image-insert");
+    assert!(
+        app.wait(|s| s.editor.text.contains("![[Notas/")),
+        "the image link is inserted"
+    );
+    let text = app.state().editor.text.clone();
+    let name = text
+        .trim_start_matches("# Hola\n")
+        .trim_start_matches("![[Notas/")
+        .trim_end_matches("]]")
+        .trim_end_matches('\n')
+        .to_string();
+    assert!(
+        app.dir().join("Notas").join(name).is_file(),
+        "the image lands next to the note: {text:?}"
+    );
+
+    let _ = fs::remove_file(source);
+}
+
+#[test]
 fn e2e_daily_note_frontmatter_table_and_graph_are_reachable() {
     let mut app = E2e::new(
         "features",

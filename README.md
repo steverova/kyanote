@@ -66,6 +66,18 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
   </tr>
   <tr>
     <td width="50%">
+      <img src="docs/screenshots/link-dialog.png" alt="Insert link modal with text and URL fields">
+      <br>
+      <sub><b>Insert link</b> — label and URL, prefilled from the selection.</sub>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/image-dialog.png" alt="Insert image modal with File and URL tabs and alt text">
+      <br>
+      <sub><b>Insert image</b> — pick a local file or paste a URL, with alt text.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
       <img src="docs/screenshots/settings.png" alt="Settings for appearance, language, editor font, line numbers, and wrapping">
       <br>
       <sub><b>Settings</b> — theme, accent, interface language, editor font, size, line numbers,
@@ -95,7 +107,9 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
 - **Context menus** on notes, folders, and vaults: open in a new tab/window, rename, delete, copy
   path, and reveal in the file manager.
 - **File watcher:** external edits from another editor or Git refresh the tree and links.
-- **Attachments by drag and drop:** images and files are copied into the vault and linked.
+- **Attachments by drag and drop or paste:** images and files are copied into the note's folder and
+  linked. Inserted, dropped, or pasted images land next to the note (not in a global `Adjuntos/`
+  folder).
 - **Local and remote images** in preview: `![[photo.png]]`, `![alt](path/photo.png)`, and
   `![remote](https://…)`. Remote images are fetched by the worker with a timeout and size limit.
 
@@ -103,11 +117,16 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
 
 - Markdown editor with **autosave**, **syntax highlighting**, and three modes:
   **Source**, **Hybrid**, and **Preview**.
-- **Source mode** with a format toolbar: bold, italic, headings, lists, quote, code, Mermaid,
-  callouts, links, images, tables, separators, properties, undo/redo, and clear formatting.
-  Inline formats are toggles: pressing bold twice restores the original text.
-- **Hybrid mode:** each block renders as preview; click one block to edit only that block.
-  Tables open in a **cell grid**, not in raw pipes.
+- **Source and Hybrid mode** with a format toolbar: bold, italic, headings, lists, quote, code,
+  Mermaid, callouts, links, images, tables, separators, properties, undo/redo, and clear
+  formatting. Inline formats are toggles: pressing bold twice restores the original text.
+- **Hybrid mode:** each block renders as preview; click one block to edit only that block, with
+  the same toolbar targeting the active block. Tables open in a **cell grid**, not in raw pipes.
+- **Obsidian-like table insertion:** the table command inserts a standalone 2×2 GFM table and
+  places the caret in the first header cell. Tab / Shift+Tab move between cells and add a row from
+  the last cell.
+- **Insert modals** for links and images: label/URL fields, File or URL image sources, alt text,
+  and native file picking. No more empty `[]()` / `![]()` placeholders.
 - **Line numbers and soft wrapping are independent.** The gutter numbers logical source lines and
   leaves wrapped continuation rows blank, so both can stay on at the same time.
 - **Readable line length** for long lines, and **font size on the fly** with

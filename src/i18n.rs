@@ -270,6 +270,19 @@ pub struct Strings {
     pub link_create: &'static str,
     pub link_none: &'static str,
     pub link_hint: &'static str,
+    pub insert_link_title: &'static str,
+    pub link_text: &'static str,
+    pub link_url: &'static str,
+    pub link_text_placeholder: &'static str,
+    pub link_url_placeholder: &'static str,
+    pub insert: &'static str,
+    pub insert_image_title: &'static str,
+    pub image_from_file: &'static str,
+    pub image_from_url: &'static str,
+    pub choose_file: &'static str,
+    pub no_file_chosen: &'static str,
+    pub image_alt: &'static str,
+    pub image_alt_placeholder: &'static str,
 }
 
 pub fn strings(lang: Lang) -> &'static Strings {
@@ -481,6 +494,19 @@ static ES: Strings = Strings {
     link_create: "Crear «{}»",
     link_none: "No hay notas que coincidan",
     link_hint: "Elegí una nota para enlazar",
+    insert_link_title: "Insertar enlace",
+    link_text: "Texto",
+    link_url: "URL",
+    link_text_placeholder: "Texto visible",
+    link_url_placeholder: "https://…",
+    insert: "Insertar",
+    insert_image_title: "Insertar imagen",
+    image_from_file: "Archivo",
+    image_from_url: "URL",
+    choose_file: "Elegir archivo…",
+    no_file_chosen: "Ningún archivo elegido",
+    image_alt: "Texto alternativo",
+    image_alt_placeholder: "Descripción opcional",
 };
 
 static EN: Strings = Strings {
@@ -685,6 +711,19 @@ static EN: Strings = Strings {
     link_create: "Create “{}”",
     link_none: "No matching notes",
     link_hint: "Pick a note to link",
+    insert_link_title: "Insert link",
+    link_text: "Text",
+    link_url: "URL",
+    link_text_placeholder: "Visible text",
+    link_url_placeholder: "https://…",
+    insert: "Insert",
+    insert_image_title: "Insert image",
+    image_from_file: "File",
+    image_from_url: "URL",
+    choose_file: "Choose file…",
+    no_file_chosen: "No file chosen",
+    image_alt: "Alt text",
+    image_alt_placeholder: "Optional description",
 };
 
 #[cfg(test)]
