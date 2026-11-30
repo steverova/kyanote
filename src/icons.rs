@@ -23,6 +23,7 @@ pub static PLUS: Icon = i(L::Plus);
 pub static CLOSE: Icon = i(L::X);
 pub static CHEVRON_RIGHT: Icon = i(L::ChevronRight);
 pub static CHEVRON_DOWN: Icon = i(L::ChevronDown);
+pub static CHEVRON_UP: Icon = i(L::ChevronUp);
 pub static REFRESH: Icon = i(L::RefreshCw);
 pub static PENCIL: Icon = i(L::SquarePen);
 pub static TRASH: Icon = i(L::Trash);

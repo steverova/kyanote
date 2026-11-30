@@ -729,6 +729,31 @@ fn e2e_image_file_import_lands_next_to_the_note() {
 }
 
 #[test]
+fn e2e_find_bar_replaces_in_the_note() {
+    let mut app = E2e::new("find", &[("Nota.md", "alpha beta alpha\n")]);
+    app.open_note("Nota.md");
+    app.source_mode();
+    app.command('f');
+    assert!(app.state().find.is_some(), "Cmd-F opens the find bar");
+    app.type_text("alpha");
+    assert_eq!(
+        app.state().find.as_ref().unwrap().matches.len(),
+        2,
+        "both occurrences are found"
+    );
+    app.click("find-replace-toggle");
+    app.click("find-replace");
+    app.type_text("gamma");
+    app.click("find-replace-all");
+    assert_eq!(app.state().editor.text, "gamma beta gamma\n");
+    app.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    assert!(app.state().find.is_none(), "Escape closes find");
+}
+
+#[test]
 fn e2e_daily_note_frontmatter_table_and_graph_are_reachable() {
     let mut app = E2e::new(
         "features",

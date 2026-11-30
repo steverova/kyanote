@@ -58,6 +58,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         .on_drop_hover(|s: &mut State, over, _| s.drop_hover = over)
         .child(tabs)
         .children(matches!(s.mode, Mode::Source | Mode::Hybrid).then(|| super::toolbar::view(s, p)))
+        .children(s.find.is_some().then(|| super::find_bar::view(s, p)))
         .child(body)
 }
 

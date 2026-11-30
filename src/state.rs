@@ -73,6 +73,14 @@ pub struct ImageDialog {
     pub alt: TextEdit,
 }
 
+pub struct FindState {
+    pub query: TextEdit,
+    pub replacement: TextEdit,
+    pub matches: Vec<(usize, usize)>,
+    pub current: usize,
+    pub show_replace: bool,
+}
+
 struct PendingImage {
     target: EditTarget,
 }
@@ -362,9 +370,11 @@ pub struct State {
     pub frontmatter_editor: Option<TextEdit>,
     pub link_dialog: Option<LinkDialog>,
     pub image_dialog: Option<ImageDialog>,
+    pub find: Option<FindState>,
     pending_image: Option<PendingImage>,
     pub hybrid_active: Option<usize>,
     pub hybrid_edit: TextEdit,
+    pub hybrid_carets: HashMap<usize, usize>,
     pub hybrid_range: (usize, usize),
     pub table_editor: Option<TableEditor>,
     pub graph_open: bool,
@@ -558,9 +568,11 @@ pub fn init() -> State {
         frontmatter_range: None,
         link_dialog: None,
         image_dialog: None,
+        find: None,
         pending_image: None,
         hybrid_active: None,
         hybrid_edit: rich_editor(""),
+        hybrid_carets: HashMap::new(),
         hybrid_range: (0, 0),
         table_editor: None,
         graph_open: false,
@@ -758,6 +770,10 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return false;
     }
+    if s.find.is_some() && ev.key == Key::Escape {
+        s.find = None;
+        return true;
+    }
     if s.rename.is_some() || s.confirm.is_some() || s.new_folder.is_some() {
         if ev.key == Key::Escape {
             s.rename = None;
@@ -937,6 +953,10 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if ev.is_command('f') && ev.mods.shift {
         s.open_search();
+        return true;
+    }
+    if ev.is_command('f') {
+        s.open_find(tx);
         return true;
     }
     if ev.is_command('o') {
@@ -2659,9 +2679,19 @@ hr{{border-color:#ccc}}\
             self.open_table_editor(range);
             return;
         }
+        if let Some(active) = self.hybrid_active {
+            self.hybrid_carets
+                .insert(active, self.hybrid_edit.range().0);
+        }
         let source = self.editor.text[range.clone()].to_string();
         let mut edit = rich_editor(source);
-        edit.set_caret(edit.text.len());
+        let caret = self
+            .hybrid_carets
+            .get(&index)
+            .copied()
+            .unwrap_or(edit.text.len())
+            .min(edit.text.len());
+        edit.set_caret(caret);
         self.hybrid_edit = edit;
         self.hybrid_range = (range.start, range.end);
         self.hybrid_active = Some(index);
@@ -2683,6 +2713,10 @@ hr{{border-color:#ccc}}\
     }
 
     pub fn close_hybrid(&mut self) {
+        if let Some(active) = self.hybrid_active {
+            self.hybrid_carets
+                .insert(active, self.hybrid_edit.range().0);
+        }
         self.hybrid_active = None;
     }
 
@@ -3147,6 +3181,102 @@ hr{{border-color:#ccc}}\
             url: TextEdit::new(""),
             alt: TextEdit::new(""),
         });
+    }
+
+    pub fn open_find(&mut self, tx: &mut Tx) {
+        if self.current.is_none() {
+            return;
+        }
+        if self.mode != Mode::Source {
+            self.set_mode(Mode::Source);
+        }
+        if self.find.is_none() {
+            self.find = Some(FindState {
+                query: TextEdit::new(""),
+                replacement: TextEdit::new(""),
+                matches: Vec::new(),
+                current: 0,
+                show_replace: false,
+            });
+        }
+        tx.focus_when_shown("find-query", false);
+    }
+
+    pub fn close_find(&mut self) {
+        self.find = None;
+    }
+
+    pub fn find_changed(&mut self) {
+        let query = self
+            .find
+            .as_ref()
+            .map(|find| find.query.text.clone())
+            .unwrap_or_default();
+        let matches = find_matches(&self.editor.text, &query);
+        if let Some(find) = &mut self.find {
+            find.matches = matches;
+            find.current = 0;
+        }
+        self.select_find_match();
+    }
+
+    pub fn find_step(&mut self, delta: isize) {
+        let Some(find) = &mut self.find else {
+            return;
+        };
+        if find.matches.is_empty() {
+            return;
+        }
+        let len = find.matches.len() as isize;
+        find.current = (find.current as isize + delta).rem_euclid(len) as usize;
+        self.select_find_match();
+    }
+
+    fn select_find_match(&mut self) {
+        let Some(find) = &self.find else {
+            return;
+        };
+        let Some(&(start, end)) = find.matches.get(find.current) else {
+            return;
+        };
+        self.editor.set_selection(start, end);
+    }
+
+    pub fn replace_find(&mut self, tx: &mut Tx) {
+        let Some(find) = &self.find else {
+            return;
+        };
+        let Some(&(start, end)) = find.matches.get(find.current) else {
+            return;
+        };
+        let replacement = find.replacement.text.clone();
+        self.editor.undo_group(|editor| {
+            editor.set_selection(start, end);
+            editor.insert(&replacement);
+        });
+        self.on_text_changed();
+        self.find_changed();
+        tx.focus_when_shown("find-replace", false);
+    }
+
+    pub fn replace_all_find(&mut self, tx: &mut Tx) {
+        let Some(find) = &self.find else {
+            return;
+        };
+        let matches = find.matches.clone();
+        if matches.is_empty() {
+            return;
+        }
+        let replacement = find.replacement.text.clone();
+        self.editor.undo_group(|editor| {
+            for (start, end) in matches.iter().rev() {
+                editor.set_selection(*start, *end);
+                editor.insert(&replacement);
+            }
+        });
+        self.on_text_changed();
+        self.find_changed();
+        tx.focus_when_shown("find-query", false);
     }
 
     pub fn submit_link(&mut self, tx: &mut Tx) {
@@ -4232,6 +4362,7 @@ pub fn scenes() -> &'static [Scene] {
         ("table-en", table_en_scene),
         ("link-dialog-en", link_dialog_en_scene),
         ("image-dialog-en", image_dialog_en_scene),
+        ("find-en", find_en_scene),
     ]
 }
 
@@ -4386,6 +4517,19 @@ fn image_dialog_en_scene(s: &mut State) {
     demo_en(s);
     s.mode = Mode::Source;
     s.open_image_dialog();
+}
+
+fn find_en_scene(s: &mut State) {
+    demo_en(s);
+    s.mode = Mode::Source;
+    s.find = Some(FindState {
+        query: TextEdit::new("notes"),
+        replacement: TextEdit::new(""),
+        matches: Vec::new(),
+        current: 0,
+        show_replace: true,
+    });
+    s.find_changed();
 }
 
 fn no_panel_scene(s: &mut State) {
@@ -4681,6 +4825,21 @@ fn demo_with(s: &mut State, notes: &[(&str, &str); 4]) {
     s.theme_setting = ThemeSetting::Dark;
     s.system_dark.set(true);
     s.highlight_editor();
+}
+
+fn find_matches(text: &str, query: &str) -> Vec<(usize, usize)> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let mut matches = Vec::new();
+    let mut from = 0;
+    while let Some(at) = text[from..].find(query) {
+        let start = from + at;
+        let end = start + query.len();
+        matches.push((start, end));
+        from = end.max(start + 1);
+    }
+    matches
 }
 
 fn percent_decode(src: &str) -> String {

@@ -283,6 +283,12 @@ pub struct Strings {
     pub no_file_chosen: &'static str,
     pub image_alt: &'static str,
     pub image_alt_placeholder: &'static str,
+    pub find_in_note: &'static str,
+    pub find_placeholder: &'static str,
+    pub replace: &'static str,
+    pub replace_placeholder: &'static str,
+    pub previous: &'static str,
+    pub next: &'static str,
 }
 
 pub fn strings(lang: Lang) -> &'static Strings {
@@ -507,6 +513,12 @@ static ES: Strings = Strings {
     no_file_chosen: "Ningún archivo elegido",
     image_alt: "Texto alternativo",
     image_alt_placeholder: "Descripción opcional",
+    find_in_note: "Buscar en la nota",
+    find_placeholder: "Buscar…",
+    replace: "Reemplazar",
+    replace_placeholder: "Reemplazar con…",
+    previous: "Anterior",
+    next: "Siguiente",
 };
 
 static EN: Strings = Strings {
@@ -724,6 +736,12 @@ static EN: Strings = Strings {
     no_file_chosen: "No file chosen",
     image_alt: "Alt text",
     image_alt_placeholder: "Optional description",
+    find_in_note: "Find in note",
+    find_placeholder: "Find…",
+    replace: "Replace",
+    replace_placeholder: "Replace with…",
+    previous: "Previous",
+    next: "Next",
 };
 
 #[cfg(test)]

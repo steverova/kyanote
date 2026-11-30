@@ -1,5 +1,9 @@
 # Kyanote editor — implementation todo
 
+> **Release policy:** do not bump the version or publish a release while the loop is open.
+> Accumulate changes on `main`, decide the version from the finished changelog, and publish only
+> after the tests and the checklist below are complete.
+
 ## P0 — One editing target for Source and Hybrid
 
 - [x] Add `EditTarget` (`Source` / `HybridBlock`) to `State`.
@@ -43,15 +47,16 @@
 
 - [x] Unit tests for link/image/table insertion.
 - [x] E2E: toolbar in Hybrid, link modal, image URL modal, local image import, table insertion.
+- [x] E2E: in-note find/replace.
 - [x] Update README feature notes.
 - [x] Regenerate README screenshots, including the new link/image modals.
 - [x] Run `cargo fmt`, `cargo test`, `cargo clippy --all-targets`.
 
-## Remaining editor work (next iterations)
+## P5 — Editor pass 2
 
-- [ ] Replace the whole-document sync in Hybrid with range-level updates.
-- [ ] Preserve caret/scroll when moving between Hybrid blocks.
-- [ ] Add a note-local find/replace bar.
+- [x] In-note find/replace with match count, next/prev, replace one, replace all.
+- [x] Keep per-block Hybrid carets when switching blocks.
+- [x] Confirm Hybrid edits replace only the block range.
 - [ ] Add a language picker for fenced code blocks.
 - [ ] Inline table editing in Live Preview.
 - [ ] Split preview (Source + rendered pane) for real-time reading.

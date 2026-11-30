@@ -146,6 +146,8 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
 
 - **Quick switcher** (`⌘O` / `Ctrl+O`) with fuzzy matching, including creating a new note by
   typing its name.
+- **Find/replace in the current note** (`⌘F` / `Ctrl+F`) with match count, previous/next,
+  replace one, and replace all.
 - **Full-text vault search** (`⌘⇧F` / `Ctrl+Shift+F`) with excerpts and `#tag` search.
 - **Command palette** (`⌘P` / `Ctrl+P`) with every command and its shortcut.
 - **Back/forward history** (`⌘[` / `⌘]`) and toolbar arrows.
@@ -186,6 +188,7 @@ On macOS use `⌘`; on Windows/Linux use `Ctrl`.
 | Shortcut | Action |
 | --- | --- |
 | `⌘O` / `Ctrl+O` | Quick switcher |
+| `⌘F` / `Ctrl+F` | Find/replace in the note |
 | `⌘⇧F` / `Ctrl+Shift+F` | Search the vault |
 | `⌘P` / `Ctrl+P` | Command palette |
 | `⌘N` / `Ctrl+N` | New note in a new tab |

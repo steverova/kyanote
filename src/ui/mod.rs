@@ -12,6 +12,7 @@ pub mod board;
 pub mod command_palette;
 pub mod dialogs;
 pub mod editor;
+pub mod find_bar;
 pub mod font_picker;
 pub mod frontmatter;
 pub mod graph;

@@ -41,6 +41,7 @@ Shipped and exercised by tests:
 - Line numbers and soft wrapping independently, with the gutter following wrapped lines.
 - Wikilinks, autocomplete, backlinks, tags, and local/global graph.
 - Full-text search, quick switcher, command palette, back/forward history, daily notes.
+- In-note find/replace with match count, next/previous, replace one, and replace all.
 - Quick capture through an opt-in global shortcut.
 - Properties/frontmatter UI, JSON formatter, attachments, local and remote images.
 - Native Mermaid diagrams, interactive task lists, copyable code blocks.
