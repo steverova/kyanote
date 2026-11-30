@@ -13,6 +13,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
     let t = s.t();
     let mut list = col()
         .key("tree")
+        .role("tree")
         .w_full()
         .gap(1.0)
         .px(6.0)

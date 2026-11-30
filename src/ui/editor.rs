@@ -64,7 +64,13 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
 }
 
 fn tab_bar(s: &State, p: &Palette, t: &Strings) -> El {
-    let mut strip = row().key("tabs").h_full().gap(3.0).px(4.0).scroll_x();
+    let mut strip = row()
+        .key("tabs")
+        .role("tablist")
+        .h_full()
+        .gap(3.0)
+        .px(4.0)
+        .scroll_x();
     for (index, path) in s.tabs.iter().enumerate() {
         let active = index == s.active_tab;
         let dirty = if active {
