@@ -45,6 +45,13 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
     for (index, range) in ranges.iter().enumerate() {
         let absolute = base + range.start..base + range.end;
         let block_source = &source[range.clone()];
+        if s.table_editor
+            .as_ref()
+            .is_some_and(|editor| editor.inline && editor.block == Some(index))
+        {
+            pane = pane.child(super::table_editor::inline_view(s, p));
+            continue;
+        }
         if s.hybrid_active == Some(index) {
             let field = text_input(
                 &s.hybrid_edit,
@@ -61,9 +68,16 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                     .image()
                     .is_some_and(|image| s.paste_image(image.png().to_vec()))
             })
-            .on_input_key(|s: &mut State, ev: &rune::KeyEvent, _: &mut Tx| {
+            .on_input_key(|s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx| {
                 if ev.key == rune::Key::Escape {
                     s.hybrid_active = None;
+                    true
+                } else if ev.is_command('z') {
+                    if ev.mods.shift {
+                        s.redo(tx);
+                    } else {
+                        s.undo(tx);
+                    }
                     true
                 } else {
                     false

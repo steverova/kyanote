@@ -1,4 +1,6 @@
 //! Grid editor for a GFM table: each cell is a text field.
+//!
+//! The same grid is used as a modal in Source mode and inline inside a Hybrid block.
 
 use rune::tok::type_;
 use rune::{El, Key, TextStyle, Tx, col, el, icon, row, text, text_input};
@@ -9,6 +11,29 @@ use crate::state::State;
 use crate::theme::Palette;
 
 pub fn overlay(s: &State, p: &Palette) -> El {
+    if s.table_editor.as_ref().is_none_or(|editor| editor.inline) {
+        return el();
+    }
+    el().key("table-layer")
+        .w_full()
+        .h_full()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(rune::Color::BLACK.alpha(0.42))
+        .center()
+        .modal(true, |s: &mut State| s.table_editor = None)
+        .child(panel(s, p))
+}
+
+/// The table editor rendered in place inside a Hybrid block.
+pub fn inline_view(s: &State, p: &Palette) -> El {
+    col()
+        .key("inline-table")
+        .w_full()
+        .padding(6.0)
+        .child(panel(s, p))
+}
+
+fn panel(s: &State, p: &Palette) -> El {
     let Some(editor) = &s.table_editor else {
         return el();
     };
@@ -28,7 +53,10 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                     &mut s.table_editor.as_mut().expect("table open").header[column]
                 })
                 .on_input_key(move |s: &mut State, ev, tx| {
-                    if ev.key == Key::Tab {
+                    if ev.key == Key::Escape {
+                        s.table_editor = None;
+                        true
+                    } else if ev.key == Key::Tab {
                         s.table_tab(None, column, ev.mods.shift, tx);
                         true
                     } else {
@@ -52,7 +80,10 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                         &mut s.table_editor.as_mut().expect("table open").rows[index][column]
                     })
                     .on_input_key(move |s: &mut State, ev, tx| {
-                        if ev.key == Key::Tab {
+                        if ev.key == Key::Escape {
+                            s.table_editor = None;
+                            true
+                        } else if ev.key == Key::Tab {
                             s.table_tab(Some(index), column, ev.mods.shift, tx);
                             true
                         } else {
@@ -64,7 +95,7 @@ pub fn overlay(s: &State, p: &Palette) -> El {
         body = body.child(line);
     }
 
-    let panel = col()
+    col()
         .key("table-editor")
         .gap(10.0)
         .padding(16.0)
@@ -188,14 +219,5 @@ pub fn overlay(s: &State, p: &Palette) -> El {
                         .on_press_tx(|s: &mut State, tx: &mut Tx| s.save_table(tx))
                         .child(text(t.save).font(type_::LABEL).color(p.editor)),
                 ),
-        );
-
-    el().key("table-layer")
-        .w_full()
-        .h_full()
-        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .fill(rune::Color::BLACK.alpha(0.42))
-        .center()
-        .modal(true, |s: &mut State| s.table_editor = None)
-        .child(panel)
+        )
 }

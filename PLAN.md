@@ -35,7 +35,9 @@ Shipped and exercised by tests:
 - Markdown editor with autosave, syntax highlighting, and Source / Hybrid / Preview modes.
 - Source and Hybrid toolbar with inline-format toggles and block formats; toolbar actions target
   the active Hybrid block.
-- Hybrid block editing and a cell-grid table editor.
+- Hybrid block editing and inline cell-grid table editing.
+- Live split preview beside Source.
+- Unified undo/redo across Source and Hybrid.
 - Link/image insert modals, alt text, native file picking, and images copied next to the note.
 - Obsidian-style table insertion (standalone 2×2 block, caret in the first cell, Tab navigation).
 - Line numbers and soft wrapping independently, with the gutter following wrapped lines.

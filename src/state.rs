@@ -292,6 +292,7 @@ pub struct BoardCard {
 pub struct SplitPreview {
     pub path: String,
     pub text: String,
+    pub live: bool,
 }
 
 pub struct ParkedTab {
@@ -334,6 +335,8 @@ pub struct TableEditor {
     pub range: (usize, usize),
     pub header: Vec<TextEdit>,
     pub rows: Vec<Vec<TextEdit>>,
+    pub inline: bool,
+    pub block: Option<usize>,
 }
 
 #[derive(Default)]
@@ -772,6 +775,10 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if s.find.is_some() && ev.key == Key::Escape {
         s.find = None;
+        return true;
+    }
+    if s.table_editor.is_some() && ev.key == Key::Escape {
+        s.table_editor = None;
         return true;
     }
     if s.rename.is_some() || s.confirm.is_some() || s.new_folder.is_some() {
@@ -2354,9 +2361,27 @@ impl State {
         self.split = Some(SplitPreview {
             path: path.to_string(),
             text: String::new(),
+            live: false,
         });
         self.io.send(Command::ReadSplit {
             path: path.to_string(),
+        });
+    }
+
+    /// Toggle a live Markdown preview of the current note beside the editor.
+    pub fn toggle_live_split(&mut self) {
+        let live = self.split.as_ref().is_some_and(|split| split.live);
+        if live {
+            self.split = None;
+            return;
+        }
+        let Some(path) = self.current.clone() else {
+            return;
+        };
+        self.split = Some(SplitPreview {
+            path,
+            text: self.editor.text.clone(),
+            live: true,
         });
     }
 
@@ -2671,12 +2696,31 @@ hr{{border-color:#ccc}}\
         self.link_popup = None;
         if mode != Mode::Hybrid {
             self.hybrid_active = None;
+            if self
+                .table_editor
+                .as_ref()
+                .is_some_and(|editor| editor.inline)
+            {
+                self.table_editor = None;
+            }
         }
     }
 
     pub fn activate_hybrid(&mut self, index: usize, range: std::ops::Range<usize>, tx: &mut Tx) {
+        if self
+            .table_editor
+            .as_ref()
+            .is_some_and(|editor| editor.inline && editor.block != Some(index))
+        {
+            self.table_editor = None;
+        }
         if crate::table::is_table(&self.editor.text[range.clone()]) {
-            self.open_table_editor(range);
+            if let Some(active) = self.hybrid_active {
+                self.hybrid_carets
+                    .insert(active, self.hybrid_edit.range().0);
+            }
+            self.hybrid_active = None;
+            self.open_inline_table(index, range, tx);
             return;
         }
         if let Some(active) = self.hybrid_active {
@@ -2721,6 +2765,20 @@ hr{{border-color:#ccc}}\
     }
 
     pub fn open_table_editor(&mut self, range: std::ops::Range<usize>) {
+        self.table_editor_at(range, false, None);
+    }
+
+    pub fn open_inline_table(&mut self, block: usize, range: std::ops::Range<usize>, tx: &mut Tx) {
+        self.table_editor_at(range, true, Some(block));
+        tx.focus_when_shown("table-head-0", false);
+    }
+
+    fn table_editor_at(
+        &mut self,
+        range: std::ops::Range<usize>,
+        inline: bool,
+        block: Option<usize>,
+    ) {
         let Some(table) = crate::table::parse(&self.editor.text[range.clone()]) else {
             return;
         };
@@ -2742,6 +2800,8 @@ hr{{border-color:#ccc}}\
             range: (range.start, range.end),
             header,
             rows,
+            inline,
+            block,
         });
     }
 
@@ -3142,6 +3202,14 @@ hr{{border-color:#ccc}}\
         if self.current.is_none() {
             return;
         }
+        if matches!(format, Format::Undo | Format::Redo) {
+            if matches!(format, Format::Undo) {
+                self.undo(tx);
+            } else {
+                self.redo(tx);
+            }
+            return;
+        }
         let Some(target) = self.edit_target() else {
             return;
         };
@@ -3150,6 +3218,50 @@ hr{{border-color:#ccc}}\
         }
         self.target_changed(target);
         tx.focus(self.active_focus_key(), false);
+    }
+
+    /// Undo on the document buffer, then refresh the active Hybrid block from it.
+    pub fn undo(&mut self, tx: &mut Tx) {
+        self.editor.undo();
+        self.after_history_step(tx);
+    }
+
+    /// Redo on the document buffer, then refresh the active Hybrid block from it.
+    pub fn redo(&mut self, tx: &mut Tx) {
+        self.editor.redo();
+        self.after_history_step(tx);
+    }
+
+    fn after_history_step(&mut self, tx: &mut Tx) {
+        let key = if self.mode == Mode::Hybrid && self.hybrid_active.is_some() {
+            self.sync_hybrid_from_editor();
+            "hybrid-editor"
+        } else {
+            "editor"
+        };
+        self.on_text_changed();
+        tx.focus_when_shown(key, false);
+    }
+
+    /// Re-read the active block after the document buffer changed outside the block editor.
+    fn sync_hybrid_from_editor(&mut self) {
+        let Some(active) = self.hybrid_active else {
+            return;
+        };
+        let front = crate::frontmatter::parse(&self.editor.text);
+        let base = front.as_ref().map(|front| front.range.end).unwrap_or(0);
+        let source = &self.editor.text[base..];
+        let ranges = crate::blocks::ranges(source);
+        let Some(range) = ranges.get(active) else {
+            self.hybrid_active = None;
+            return;
+        };
+        let text = source[range.clone()].to_string();
+        let caret = self.hybrid_edit.range().0.min(text.len());
+        let mut edit = rich_editor(text);
+        edit.set_caret(caret);
+        self.hybrid_edit = edit;
+        self.hybrid_range = (base + range.start, base + range.end);
     }
 
     pub fn open_link_dialog(&mut self) {

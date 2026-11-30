@@ -58,6 +58,12 @@
 - [x] Keep per-block Hybrid carets when switching blocks.
 - [x] Confirm Hybrid edits replace only the block range.
 - [ ] Add a language picker for fenced code blocks.
-- [ ] Inline table editing in Live Preview.
-- [ ] Split preview (Source + rendered pane) for real-time reading.
-- [ ] Unified undo history between Source and Hybrid.
+- [x] Inline table editing in Live Preview.
+- [x] Split preview (Source + rendered pane) for real-time reading.
+- [x] Unified undo history between Source and Hybrid.
+
+## P6 — Requested for the next pass
+
+- [x] Inline table editing in Hybrid/Live Preview (replace the modal for tables).
+- [x] Split preview: Source + rendered pane of the current note.
+- [x] Unified undo/redo between Source and Hybrid.

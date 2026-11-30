@@ -121,7 +121,9 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
   Mermaid, callouts, links, images, tables, separators, properties, undo/redo, and clear
   formatting. Inline formats are toggles: pressing bold twice restores the original text.
 - **Hybrid mode:** each block renders as preview; click one block to edit only that block, with
-  the same toolbar targeting the active block. Tables open in a **cell grid**, not in raw pipes.
+  the same toolbar targeting the active block. Tables open **inline** in the block as a cell grid,
+  not in a modal or raw pipes.
+- **Split preview:** open a live rendered pane beside the Source editor.
 - **Obsidian-like table insertion:** the table command inserts a standalone 2×2 GFM table and
   places the caret in the first header cell. Tab / Shift+Tab move between cells and add a row from
   the last cell.
@@ -131,6 +133,7 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
   leaves wrapped continuation rows blank, so both can stay on at the same time.
 - **Readable line length** for long lines, and **font size on the fly** with
   `⌘/Ctrl + scroll`.
+- **Unified undo/redo** across Source and Hybrid: undoing in Hybrid walks the document history.
 - **Native Mermaid diagrams** through `rune-mermaid` (flowchart, sequence, state, class, ER,
   gantt, pie, mindmap, timeline, git graph, and more). No embedded JavaScript engine.
 - **`[[wikilink]]` autocomplete** while typing: arrow keys to navigate, Enter/Tab to insert.

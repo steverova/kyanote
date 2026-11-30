@@ -165,15 +165,21 @@ fn tab_bar(s: &State, p: &Palette, t: &Strings) -> El {
 
 fn split_pane(s: &State, p: &Palette, dark: bool, split: &crate::state::SplitPreview) -> El {
     let t = s.t();
-    let title = split
-        .path
-        .rsplit('/')
-        .next()
-        .unwrap_or(&split.path)
-        .trim_end_matches(".md")
-        .to_string();
+    let title = if split.live {
+        t.preview.to_string()
+    } else {
+        split
+            .path
+            .rsplit('/')
+            .next()
+            .unwrap_or(&split.path)
+            .trim_end_matches(".md")
+            .to_string()
+    };
     let path = split.path.clone();
-    let rendered = if split.text.is_empty() {
+    let rendered = if split.live {
+        super::markdown::render(s, p, dark, &s.editor.text, false)
+    } else if split.text.is_empty() {
         text(t.loading_note)
             .font(type_::BODY)
             .color(p.faint)
@@ -181,6 +187,56 @@ fn split_pane(s: &State, p: &Palette, dark: bool, split: &crate::state::SplitPre
     } else {
         super::markdown::render(s, p, dark, &split.text, false)
     };
+    let mut head = row()
+        .key("split-head")
+        .w_full()
+        .h(38.0)
+        .px(10.0)
+        .gap(8.0)
+        .center_y()
+        .fill(p.sidebar)
+        .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
+        .child(icon(&icons::FILE_TEXT, 13.0).color(p.muted))
+        .child(
+            text(title)
+                .font(type_::LABEL)
+                .color(p.muted)
+                .truncate()
+                .grow(1.0),
+        );
+    if !split.live {
+        head = head.child(
+            row()
+                .key("split-edit")
+                .role("button")
+                .label(t.edit)
+                .h(24.0)
+                .px(7.0)
+                .center()
+                .radius(5.0)
+                .hover(p.hover)
+                .on_press_tx(move |s: &mut State, tx: &mut Tx| {
+                    let path = path.clone();
+                    s.split = None;
+                    s.open_note(&path, tx);
+                })
+                .micro_press()
+                .child(text(t.edit).font(type_::SECTION).color(p.accent)),
+        );
+    }
+    head = head.child(
+        row()
+            .key("split-close")
+            .role("button")
+            .label(t.close)
+            .size(22.0, 22.0)
+            .center()
+            .radius(5.0)
+            .hover(p.hover)
+            .on_press(|s: &mut State| s.split = None)
+            .micro_press()
+            .child(icon(&icons::CLOSE, 12.0).color(p.faint)),
+    );
     col()
         .key("split-pane")
         .w(0.0)
@@ -188,56 +244,7 @@ fn split_pane(s: &State, p: &Palette, dark: bool, split: &crate::state::SplitPre
         .min_w(0.0)
         .h_full()
         .fill(p.editor)
-        .child(
-            row()
-                .key("split-head")
-                .w_full()
-                .h(38.0)
-                .px(10.0)
-                .gap(8.0)
-                .center_y()
-                .fill(p.sidebar)
-                .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
-                .child(icon(&icons::FILE_TEXT, 13.0).color(p.muted))
-                .child(
-                    text(title)
-                        .font(type_::LABEL)
-                        .color(p.muted)
-                        .truncate()
-                        .grow(1.0),
-                )
-                .child(
-                    row()
-                        .key("split-edit")
-                        .role("button")
-                        .label(t.edit)
-                        .h(24.0)
-                        .px(7.0)
-                        .center()
-                        .radius(5.0)
-                        .hover(p.hover)
-                        .on_press_tx(move |s: &mut State, tx: &mut Tx| {
-                            let path = path.clone();
-                            s.split = None;
-                            s.open_note(&path, tx);
-                        })
-                        .micro_press()
-                        .child(text(t.edit).font(type_::SECTION).color(p.accent)),
-                )
-                .child(
-                    row()
-                        .key("split-close")
-                        .role("button")
-                        .label(t.close)
-                        .size(22.0, 22.0)
-                        .center()
-                        .radius(5.0)
-                        .hover(p.hover)
-                        .on_press(|s: &mut State| s.split = None)
-                        .micro_press()
-                        .child(icon(&icons::CLOSE, 12.0).color(p.faint)),
-                ),
-        )
+        .child(head)
         .child(
             col()
                 .key("split-scroll")

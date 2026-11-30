@@ -754,6 +754,64 @@ fn e2e_find_bar_replaces_in_the_note() {
 }
 
 #[test]
+fn e2e_live_split_preview_toggles_in_source() {
+    let mut app = E2e::new("live-split", &[("Nota.md", "# Hola\n\nCuerpo\n")]);
+    app.open_note("Nota.md");
+    app.source_mode();
+    app.click("live-split");
+    assert!(
+        app.state().split.as_ref().is_some_and(|split| split.live),
+        "the live split is on"
+    );
+    assert!(app.rt().find("split-pane").is_some());
+    app.click("live-split");
+    assert!(app.state().split.is_none());
+}
+
+#[test]
+fn e2e_hybrid_edits_tables_inline() {
+    let mut app = E2e::new(
+        "inline-table",
+        &[("Nota.md", "| A | B |\n| --- | --- |\n| 1 | 2 |\n")],
+    );
+    app.open_note("Nota.md");
+    app.source_mode();
+    app.state_mut().set_mode(Mode::Hybrid);
+    app.refresh();
+    app.click("hybrid-block-0");
+    assert!(
+        app.state()
+            .table_editor
+            .as_ref()
+            .is_some_and(|editor| editor.inline),
+        "the table editor opens inline"
+    );
+    assert!(app.rt().find("inline-table").is_some());
+    if let Some(editor) = &mut app.state_mut().table_editor {
+        editor.header[0] = rune::TextEdit::new("Nombre");
+    }
+    app.click("table-save");
+    assert!(app.state().editor.text.starts_with("| Nombre | B |"));
+    assert!(app.state().table_editor.is_none());
+}
+
+#[test]
+fn e2e_hybrid_undo_uses_the_document_history() {
+    let mut app = E2e::new("hybrid-undo", &[("Nota.md", "# Welcome back\n")]);
+    app.open_note("Nota.md");
+    app.source_mode();
+    app.state_mut().set_mode(Mode::Hybrid);
+    app.refresh();
+    app.click("hybrid-block-0");
+    app.state_mut().hybrid_edit.set_selection(2, 9);
+    app.click("bold");
+    assert!(app.state().editor.text.contains("**Welcome**"));
+    app.click("undo");
+    assert_eq!(app.state().editor.text, "# Welcome back\n");
+    assert_eq!(app.state().hybrid_edit.text, "# Welcome back\n");
+}
+
+#[test]
 fn e2e_daily_note_frontmatter_table_and_graph_are_reachable() {
     let mut app = E2e::new(
         "features",

@@ -5,7 +5,7 @@ use rune::{El, Icon, Tx, el, icon, row};
 use crate::format::Format;
 use crate::icons;
 use crate::motion::MicroMotion;
-use crate::state::State;
+use crate::state::{Mode, State};
 use crate::theme::Palette;
 
 pub fn view(s: &State, p: &Palette) -> El {
@@ -22,6 +22,25 @@ pub fn view(s: &State, p: &Palette) -> El {
         .scroll_x()
         .child(tool("undo", &icons::UNDO, t.undo, p, s, Format::Undo))
         .child(tool("redo", &icons::REDO, t.redo, p, s, Format::Redo))
+        .children((s.mode == Mode::Source).then(|| {
+            let on = s.split.as_ref().is_some_and(|split| split.live);
+            let mut button = row()
+                .key("live-split")
+                .role("button")
+                .label(t.preview)
+                .help(t.preview)
+                .size(27.0, 27.0)
+                .center()
+                .radius(5.0)
+                .on_press(|s: &mut State| s.toggle_live_split())
+                .micro_press();
+            button = if on {
+                button.fill(p.accent_soft)
+            } else {
+                button.hover(p.hover)
+            };
+            button.child(icon(&icons::COLUMNS, 15.0).color(if on { p.accent } else { p.muted }))
+        }))
         .child(separator(p))
         .child(tool("bold", &icons::BOLD, t.bold, p, s, Format::Bold))
         .child(tool(
