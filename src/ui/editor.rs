@@ -59,6 +59,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         .child(tabs)
         .children(matches!(s.mode, Mode::Source | Mode::Hybrid).then(|| super::toolbar::view(s, p)))
         .children(s.find.is_some().then(|| super::find_bar::view(s, p)))
+        .children(s.external_change.is_some().then(|| external_banner(s, p)))
         .child(body)
 }
 
@@ -161,6 +162,52 @@ fn tab_bar(s: &State, p: &Palette, t: &Strings) -> El {
         .fill(p.sidebar)
         .border_sides([0.0, 0.0, 1.0, 0.0], p.border)
         .child(strip.grow(1.0).min_w(0.0).h_full())
+}
+
+fn external_banner(s: &State, p: &Palette) -> El {
+    let t = s.t();
+    row()
+        .key("external-change")
+        .w_full()
+        .h(38.0)
+        .px(10.0)
+        .gap(8.0)
+        .center_y()
+        .fill(p.accent_soft)
+        .border_sides([0.0, 0.0, 1.0, 0.0], p.accent.alpha(0.4))
+        .child(icon(&icons::INFO, 15.0).color(p.accent))
+        .child(
+            text(t.external_change)
+                .font(type_::SECTION)
+                .color(p.text)
+                .grow(1.0),
+        )
+        .child(
+            row()
+                .key("external-reload")
+                .role("button")
+                .label(t.reload)
+                .h(26.0)
+                .px(9.0)
+                .center()
+                .radius(5.0)
+                .fill(p.accent)
+                .on_press_tx(|s: &mut State, tx: &mut Tx| s.reload_external_change(tx))
+                .micro_press()
+                .child(text(t.reload).font(type_::SECTION).color(p.editor)),
+        )
+        .child(
+            row()
+                .key("external-dismiss")
+                .role("button")
+                .label(t.close)
+                .size(24.0, 24.0)
+                .center()
+                .radius(5.0)
+                .hover(p.hover)
+                .on_press(|s: &mut State| s.dismiss_external_change())
+                .child(icon(&icons::CLOSE, 13.0).color(p.muted)),
+        )
 }
 
 fn split_pane(s: &State, p: &Palette, dark: bool, split: &crate::state::SplitPreview) -> El {

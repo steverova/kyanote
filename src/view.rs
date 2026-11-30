@@ -93,5 +93,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.code_dialog.is_some() {
         root = root.child(ui::insert_dialog::code(s, &p));
     }
+    if s.trash_open {
+        root = root.child(ui::trash::overlay(s, &p));
+    }
     root
 }

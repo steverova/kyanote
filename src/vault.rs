@@ -3,7 +3,7 @@
 //! The UI thread never touches a file: it sends [`Command`]s and drains [`Event`]s from `poll`.
 //! Autosave is debounced inside the worker, so typing never waits and the frame loop never blocks.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command as ProcessCommand, Stdio};
@@ -15,8 +15,49 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use notify::Watcher;
 use rune::Waker;
+use serde::{Deserialize, Serialize};
 
 use crate::wikilink;
+
+/// One item moved to the vault trash.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TrashEntry {
+    pub id: String,
+    /// Path relative to the vault root, before deletion.
+    pub original: String,
+    pub folder: bool,
+    pub deleted_at: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct IndexCache {
+    version: u32,
+    entries: Vec<CachedNote>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct CachedNote {
+    path: String,
+    title: String,
+    links: Vec<String>,
+    tags: Vec<String>,
+    modified: u64,
+    len: u64,
+}
+
+impl CachedNote {
+    fn note(&self) -> NoteMeta {
+        NoteMeta {
+            path: self.path.clone(),
+            title: self.title.clone(),
+            links: self.links.clone(),
+            tags: self.tags.clone(),
+            modified: self.modified / 1000,
+        }
+    }
+}
+
+const INDEX_VERSION: u32 = 1;
 
 /// One Markdown note the index knows about.
 #[derive(Clone, Debug)]
@@ -141,7 +182,14 @@ pub enum Command {
         query: String,
         replacement: String,
     },
-    ExternalChange,
+    ListTrash,
+    RestoreTrash {
+        id: String,
+    },
+    EmptyTrash,
+    ExternalChange {
+        paths: Vec<PathBuf>,
+    },
     Shutdown,
 }
 
@@ -195,6 +243,15 @@ pub enum Event {
     },
     Replaced {
         count: usize,
+        paths: Vec<String>,
+    },
+    Trash {
+        entries: Vec<TrashEntry>,
+    },
+    TrashRestored {
+        path: String,
+    },
+    ExternalChange {
         paths: Vec<String>,
     },
     Imported {
@@ -296,9 +353,15 @@ fn run(rx: Receiver<Command>, cmd_tx: Sender<Command>, events: Sender<Event>, wa
                 if let Some(pending) = pending.take() {
                     flush(root.as_deref(), &events, &wake, pending, &recent_writes);
                 }
-                if matches!(cmd, Command::ExternalChange) {
+                if let Command::ExternalChange { paths } = cmd {
                     if last_external.elapsed() >= Duration::from_millis(500) {
                         if let Some(root) = &root {
+                            let changed: Vec<String> = paths
+                                .iter()
+                                .filter_map(|path| path.strip_prefix(root).ok())
+                                .map(|path| path.to_string_lossy().replace('\\', "/"))
+                                .filter(|path| path.to_lowercase().ends_with(".md"))
+                                .collect();
                             emit(
                                 &events,
                                 &wake,
@@ -307,6 +370,9 @@ fn run(rx: Receiver<Command>, cmd_tx: Sender<Command>, events: Sender<Event>, wa
                                     notes: scan(root),
                                 },
                             );
+                            if !changed.is_empty() {
+                                emit(&events, &wake, Event::ExternalChange { paths: changed });
+                            }
                         }
                         last_external = Instant::now();
                     }
@@ -456,8 +522,49 @@ fn handle(
             }
             Err(err) => emit(events, wake, Event::Error(err)),
         },
-        Command::Delete { path } => match delete_path(root.as_deref(), &path) {
+        Command::Delete { path } => match trash_path(root.as_deref(), &path) {
             Ok(()) => emit(events, wake, Event::Deleted { path }),
+            Err(err) => emit(events, wake, Event::Error(err)),
+        },
+        Command::ListTrash => match root.as_deref() {
+            Some(root) => emit(
+                events,
+                wake,
+                Event::Trash {
+                    entries: read_trash(root),
+                },
+            ),
+            None => emit(
+                events,
+                wake,
+                Event::Trash {
+                    entries: Vec::new(),
+                },
+            ),
+        },
+        Command::RestoreTrash { id } => match restore_trash(root.as_deref(), &id) {
+            Ok(path) => {
+                if let Some(root) = &root {
+                    emit(
+                        events,
+                        wake,
+                        Event::Trash {
+                            entries: read_trash(root),
+                        },
+                    );
+                }
+                emit(events, wake, Event::TrashRestored { path });
+            }
+            Err(err) => emit(events, wake, Event::Error(err)),
+        },
+        Command::EmptyTrash => match empty_trash(root.as_deref()) {
+            Ok(()) => emit(
+                events,
+                wake,
+                Event::Trash {
+                    entries: Vec::new(),
+                },
+            ),
             Err(err) => emit(events, wake, Event::Error(err)),
         },
         Command::LoadImage { key, src, note } => match load_image(root.as_deref(), &note, &src) {
@@ -534,7 +641,7 @@ fn handle(
             }
         }
         Command::Write { path, text, rev } => *pending = Some((path, text, rev)),
-        Command::ExternalChange | Command::Shutdown => {}
+        Command::ExternalChange { .. } | Command::Shutdown => {}
     }
 }
 
@@ -607,7 +714,9 @@ fn make_watcher(
             external
         };
         if external {
-            let _ = tx.send(Command::ExternalChange);
+            let _ = tx.send(Command::ExternalChange {
+                paths: event.paths.clone(),
+            });
         }
     })
     .ok()?;
@@ -790,8 +899,7 @@ fn search_notes(root: &Path, query: &str) -> Vec<SearchHit> {
     if query.is_empty() {
         return Vec::new();
     }
-    let mut notes = Vec::new();
-    walk(root, root, &mut notes);
+    let notes = scan(root);
 
     if let Some(tag) = query.strip_prefix('#') {
         let tag = tag.to_lowercase();
@@ -958,8 +1066,7 @@ fn rewrite_links(root: &Path, from: &str, to: &str) -> Result<(), String> {
     let new_path = to.trim_end_matches(".md").replace('\\', "/");
     let old_stem = old_path.rsplit('/').next().unwrap_or(&old_path);
     let new_stem = new_path.rsplit('/').next().unwrap_or(&new_path);
-    let mut notes = Vec::new();
-    walk(root, root, &mut notes);
+    let notes = scan(root);
     for note in notes {
         let full = root.join(note.path.replace('/', std::path::MAIN_SEPARATOR_STR));
         let Ok(bytes) = fs::read(&full) else { continue };
@@ -974,7 +1081,7 @@ fn rewrite_links(root: &Path, from: &str, to: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn delete_path(root: Option<&Path>, path: &str) -> Result<(), String> {
+fn trash_path(root: Option<&Path>, path: &str) -> Result<(), String> {
     let root = root.ok_or_else(|| "No hay un vault abierto".to_string())?;
     if path.split('/').any(|part| part == ".." || part.is_empty()) {
         return Err("Ruta inválida".into());
@@ -982,15 +1089,153 @@ fn delete_path(root: Option<&Path>, path: &str) -> Result<(), String> {
     let full = root.join(path.replace('/', std::path::MAIN_SEPARATOR_STR));
     let meta = fs::symlink_metadata(&full)
         .map_err(|err| format!("No se pudo leer {}: {err}", full.display()))?;
-    if meta.file_type().is_symlink() || meta.is_file() {
-        fs::remove_file(&full)
-            .map_err(|err| format!("No se pudo eliminar {}: {err}", full.display()))
-    } else if meta.is_dir() {
-        fs::remove_dir_all(&full)
-            .map_err(|err| format!("No se pudo eliminar {}: {err}", full.display()))
-    } else {
-        Err(format!("No se puede eliminar {}", full.display()))
+    let folder = meta.is_dir();
+    let name = full
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .ok_or_else(|| "Ruta inválida".to_string())?;
+
+    let trash = trash_dir(root);
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|time| time.as_millis())
+        .unwrap_or(0);
+    let mut id = stamp.to_string();
+    let mut index = 2;
+    while trash.join(&id).exists() {
+        id = format!("{stamp}-{index}");
+        index += 1;
     }
+    let slot = trash.join(&id);
+    fs::create_dir_all(&slot).map_err(|err| format!("No se pudo crear la papelera: {err}"))?;
+    let stored = slot.join(&name);
+    if let Err(err) = fs::rename(&full, &stored) {
+        // Rename may fail across devices or for read-only trees; copy then remove.
+        if folder {
+            copy_dir(&full, &stored)?;
+            fs::remove_dir_all(&full)
+                .map_err(|err| format!("No se pudo eliminar {}: {err}", full.display()))?;
+        } else {
+            fs::copy(&full, &stored)
+                .map_err(|err| format!("No se pudo mover {}: {err}", full.display()))?;
+            fs::remove_file(&full)
+                .map_err(|err| format!("No se pudo eliminar {}: {err}", full.display()))?;
+        }
+        let _ = err;
+    }
+
+    let mut entries = read_trash(root);
+    entries.push(TrashEntry {
+        id,
+        original: path.to_string(),
+        folder,
+        deleted_at: stamp as u64 / 1000,
+    });
+    write_trash(root, &entries)
+}
+
+fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
+    fs::create_dir_all(to).map_err(|err| format!("No se pudo crear {}: {err}", to.display()))?;
+    for entry in fs::read_dir(from)
+        .map_err(|err| format!("No se pudo leer {}: {err}", from.display()))?
+        .flatten()
+    {
+        let source = entry.path();
+        let target = to.join(entry.file_name());
+        let kind = entry
+            .file_type()
+            .map_err(|err| format!("No se pudo leer {}: {err}", source.display()))?;
+        if kind.is_dir() {
+            copy_dir(&source, &target)?;
+        } else if kind.is_file() {
+            fs::copy(&source, &target)
+                .map_err(|err| format!("No se pudo copiar {}: {err}", source.display()))?;
+        }
+    }
+    Ok(())
+}
+
+fn trash_dir(root: &Path) -> PathBuf {
+    root.join(".kyanote").join("trash")
+}
+
+fn trash_manifest(root: &Path) -> PathBuf {
+    root.join(".kyanote").join("trash.json")
+}
+
+fn read_trash(root: &Path) -> Vec<TrashEntry> {
+    fs::read(trash_manifest(root))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Vec<TrashEntry>>(&bytes).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|entry| trash_dir(root).join(&entry.id).exists())
+        .collect()
+}
+
+fn write_trash(root: &Path, entries: &[TrashEntry]) -> Result<(), String> {
+    let path = trash_manifest(root);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|err| format!("No se pudo crear {}: {err}", parent.display()))?;
+    }
+    let bytes = serde_json::to_vec_pretty(entries)
+        .map_err(|err| format!("No se pudo guardar la papelera: {err}"))?;
+    fs::write(&path, bytes).map_err(|err| format!("No se pudo guardar la papelera: {err}"))?;
+    Ok(())
+}
+
+fn restore_trash(root: Option<&Path>, id: &str) -> Result<String, String> {
+    let root = root.ok_or_else(|| "No hay un vault abierto".to_string())?;
+    let mut entries = read_trash(root);
+    let Some(index) = entries.iter().position(|entry| entry.id == id) else {
+        return Err("Ese elemento ya no está en la papelera".into());
+    };
+    let entry = entries[index].clone();
+    let name = Path::new(&entry.original)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .ok_or_else(|| "Ruta inválida".to_string())?;
+    let source = trash_dir(root).join(&entry.id).join(&name);
+    if !source.exists() {
+        entries.remove(index);
+        write_trash(root, &entries)?;
+        return Err("El archivo ya no está en la papelera".into());
+    }
+    let target = root.join(entry.original.replace('/', std::path::MAIN_SEPARATOR_STR));
+    if target.exists() {
+        return Err(format!(
+            "Ya existe {}; movelo o renombralo antes de restaurar",
+            entry.original
+        ));
+    }
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|err| format!("No se pudo crear {}: {err}", parent.display()))?;
+    }
+    if entry.folder {
+        copy_dir(&source, &target)?;
+        fs::remove_dir_all(&source)
+            .map_err(|err| format!("No se pudo limpiar la papelera: {err}"))?;
+    } else {
+        fs::rename(&source, &target)
+            .map_err(|err| format!("No se pudo restaurar {}: {err}", entry.original))?;
+    }
+    let slot = trash_dir(root).join(&entry.id);
+    let _ = fs::remove_dir_all(slot);
+    entries.remove(index);
+    write_trash(root, &entries)?;
+    Ok(entry.original)
+}
+
+fn empty_trash(root: Option<&Path>) -> Result<(), String> {
+    let root = root.ok_or_else(|| "No hay un vault abierto".to_string())?;
+    let dir = trash_dir(root);
+    if dir.exists() {
+        fs::remove_dir_all(&dir).map_err(|err| format!("No se pudo vaciar la papelera: {err}"))?;
+    }
+    let _ = fs::remove_file(trash_manifest(root));
+    Ok(())
 }
 
 fn sanitize(name: &str) -> String {
@@ -1043,19 +1288,37 @@ fn unique_path(root: &Path, rel: &str) -> String {
 }
 
 fn scan(root: &Path) -> Vec<NoteMeta> {
+    let cached = read_index(root);
     let mut notes = Vec::new();
-    walk(root, root, &mut notes);
+    let mut entries = Vec::new();
+    let mut changed = false;
+    walk(root, root, &cached, &mut notes, &mut entries, &mut changed);
+    if changed || entries.len() != cached.len() {
+        write_index(root, &entries);
+    }
     notes.sort_by_key(|n| n.path.to_lowercase());
     notes
 }
 
-fn walk(root: &Path, dir: &Path, notes: &mut Vec<NoteMeta>) {
-    let Ok(entries) = fs::read_dir(dir) else {
+fn walk(
+    root: &Path,
+    dir: &Path,
+    cached: &HashMap<String, CachedNote>,
+    notes: &mut Vec<NoteMeta>,
+    entries: &mut Vec<CachedNote>,
+    changed: &mut bool,
+) {
+    let Ok(entries_iter) = fs::read_dir(dir) else {
         return;
     };
-    for entry in entries.flatten() {
+    for entry in entries_iter.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') || name == "node_modules" {
+        if name.starts_with('.')
+            || matches!(
+                name.as_str(),
+                "node_modules" | "target" | "dist" | "build" | "out"
+            )
+        {
             continue;
         }
         let Ok(kind) = entry.file_type() else {
@@ -1066,7 +1329,7 @@ fn walk(root: &Path, dir: &Path, notes: &mut Vec<NoteMeta>) {
         }
         let path = entry.path();
         if kind.is_dir() {
-            walk(root, &path, notes);
+            walk(root, &path, cached, notes, entries, changed);
             continue;
         }
         if !kind.is_file() || !name.to_lowercase().ends_with(".md") {
@@ -1076,15 +1339,88 @@ fn walk(root: &Path, dir: &Path, notes: &mut Vec<NoteMeta>) {
             continue;
         };
         let rel = rel.to_string_lossy().replace('\\', "/");
-        let Ok(bytes) = fs::read(&path) else { continue };
-        let text = String::from_utf8_lossy(&bytes);
-        let modified = fs::metadata(&path)
-            .and_then(|m| m.modified())
+        let Ok(meta) = fs::metadata(&path) else {
+            continue;
+        };
+        let modified = meta
+            .modified()
             .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_secs())
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map(|duration| duration.as_secs())
             .unwrap_or(0);
-        notes.push(NoteMeta::from_text(rel, &text, modified));
+        let modified_ms = meta
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map(|duration| duration.as_millis() as u64)
+            .unwrap_or(0);
+        let len = meta.len();
+        if let Some(hit) = cached.get(&rel)
+            && hit.modified == modified_ms
+            && hit.len == len
+        {
+            notes.push(hit.note());
+            entries.push(hit.clone());
+            continue;
+        }
+        let Ok(bytes) = fs::read(&path) else {
+            continue;
+        };
+        let text = String::from_utf8_lossy(&bytes);
+        let note = NoteMeta::from_text(rel.clone(), &text, modified);
+        let cached = CachedNote {
+            path: note.path.clone(),
+            title: note.title.clone(),
+            links: note.links.clone(),
+            tags: note.tags.clone(),
+            modified: modified_ms,
+            len,
+        };
+        notes.push(note);
+        entries.push(cached);
+        *changed = true;
+    }
+}
+
+fn index_path(root: &Path) -> PathBuf {
+    root.join(".kyanote").join("index.json")
+}
+
+fn read_index(root: &Path) -> HashMap<String, CachedNote> {
+    let Ok(bytes) = fs::read(index_path(root)) else {
+        return HashMap::new();
+    };
+    let Ok(cache) = serde_json::from_slice::<IndexCache>(&bytes) else {
+        return HashMap::new();
+    };
+    if cache.version != INDEX_VERSION {
+        return HashMap::new();
+    }
+    cache
+        .entries
+        .into_iter()
+        .map(|entry| (entry.path.clone(), entry))
+        .collect()
+}
+
+fn write_index(root: &Path, entries: &[CachedNote]) {
+    let path = index_path(root);
+    let Some(parent) = path.parent() else {
+        return;
+    };
+    if fs::create_dir_all(parent).is_err() {
+        return;
+    }
+    let cache = IndexCache {
+        version: INDEX_VERSION,
+        entries: entries.to_vec(),
+    };
+    let Ok(bytes) = serde_json::to_vec(&cache) else {
+        return;
+    };
+    let temp = parent.join("index.json.tmp");
+    if fs::write(&temp, bytes).is_ok() {
+        let _ = fs::rename(temp, path);
     }
 }
 
@@ -1339,8 +1675,7 @@ fn replace_all(
     if query.is_empty() {
         return Err("La búsqueda está vacía".into());
     }
-    let mut notes = Vec::new();
-    walk(root, root, &mut notes);
+    let notes = scan(root);
     let mut count = 0;
     let mut paths = Vec::new();
     for note in notes {
@@ -1456,6 +1791,24 @@ mod tests {
         }
 
         drop(io);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scan_keeps_and_refreshes_the_index_cache() {
+        let dir = std::env::temp_dir().join(format!("kyanote-index-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.md"), "# A\n\n#uno [[b]]\n").unwrap();
+        let first = scan(&dir);
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].tags, ["uno"]);
+        assert!(dir.join(".kyanote/index.json").is_file());
+        std::thread::sleep(Duration::from_millis(10));
+        fs::write(dir.join("a.md"), "# A\n\n#dos [[c]]\n").unwrap();
+        let second = scan(&dir);
+        assert_eq!(second[0].tags, ["dos"]);
+        assert_eq!(second[0].links, ["c"]);
         let _ = fs::remove_dir_all(&dir);
     }
 

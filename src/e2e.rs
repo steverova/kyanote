@@ -828,6 +828,52 @@ fn e2e_code_block_modal_inserts_a_language() {
 }
 
 #[test]
+fn e2e_external_change_offers_reload() {
+    let mut app = E2e::new("external-change", &[("Nota.md", "# A\n")]);
+    app.open_note("Nota.md");
+    fs::write(app.dir().join("Nota.md"), "# B\n").unwrap();
+    assert!(
+        app.wait(|s| s.external_change.is_some()),
+        "the watcher notices the external edit"
+    );
+    app.click("external-reload");
+    assert!(
+        app.wait(|s| s.editor.text == "# B\n"),
+        "Reload replaces the buffer: {:?}",
+        app.state().error
+    );
+    assert!(app.state().external_change.is_none());
+}
+
+#[test]
+fn e2e_trash_restores_a_deleted_note() {
+    let mut app = E2e::new("trash", &[("Nota.md", "# Hola\n")]);
+    app.open_note("Nota.md");
+    app.state_mut().request_delete("Nota.md");
+    app.state_mut().confirm_delete();
+    assert!(
+        app.wait(|s| s.notes.is_empty()),
+        "the note leaves the vault: {:?}",
+        app.state().error
+    );
+    assert!(!app.dir().join("Nota.md").exists());
+    app.click("sidebar-trash");
+    assert!(app.state().trash_open);
+    assert!(
+        app.wait(|s| !s.trash_entries.is_empty()),
+        "the deleted note appears in the trash"
+    );
+    let id = app.state().trash_entries[0].id.clone();
+    app.click(&format!("trash-restore-{id}"));
+    assert!(
+        app.wait(|s| s.notes.iter().any(|note| note.path == "Nota.md")),
+        "the note returns to the vault: {:?}",
+        app.state().error
+    );
+    assert!(app.dir().join("Nota.md").exists());
+}
+
+#[test]
 fn e2e_deletes_a_folder_and_its_notes() {
     let mut app = E2e::new(
         "delete-folder",

@@ -16,23 +16,23 @@
 - [x] Per-block caret memory in Hybrid.
 - [x] Smart Enter for lists and blockquotes.
 - [x] Inline Markdown marks in Hybrid (bold, italic, strike, code, headings).
-- [ ] Code-block language picker and fence styling.
-- [ ] Find/replace options: match case and whole word.
+- [x] Code-block language picker and fence styling.
+- [x] Find/replace options: match case and whole word.
 - [ ] Link autocomplete for Markdown links, broken-link check.
 - [ ] Image resize/caption/replace controls.
 - [ ] Session restore: scroll and caret per tab.
 - [ ] Tabs: drag to reorder and move into split panes.
-- [ ] External-change conflict banner.
+- [x] External-change conflict banner.
 - [ ] True Live Preview (rendered text, raw only on the active line).
 
 ## P1 — Data trust
 
-- [ ] Trash/recycle bin with restore and empty.
+- [x] Trash/recycle bin with restore and empty.
 - [ ] Local version history / file recovery.
 - [ ] Automatic vault backups.
-- [ ] Conflict resolution when a file changes on disk.
-- [ ] Persistent index for large vaults.
-- [ ] Ignore folders (`.git`, `node_modules`, `target`).
+- [x] Conflict resolution when a file changes on disk.
+- [x] Persistent index for large vaults.
+- [x] Ignore folders (`.git`, `node_modules`, `target`).
 - [ ] Per-note error handling without failing the vault.
 - [ ] Full-vault import/export.
 
@@ -83,6 +83,11 @@
 ## Current local, unpushed work
 
 - [x] Recursive folder deletion and descendant tab cleanup.
+- [x] Trash with restore/empty, next to the note.
+- [x] External-change banner with Reload/Dismiss.
 - [x] List continuation on Enter.
 - [x] Inline Hybrid marks + sans/line-height pass.
-- [x] 111 tests passing; `fmt` and `clippy` clean.
+- [x] Code-block language modal.
+- [x] Find match-case and whole-word toggles.
+- [x] Persistent `.kyanote/index.json` cache with mtime+size invalidation.
+- [x] 116 tests passing; `fmt` and `clippy` clean.

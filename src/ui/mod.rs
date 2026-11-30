@@ -29,6 +29,7 @@ pub mod sidebar;
 pub mod switcher;
 pub mod table_editor;
 pub mod toolbar;
+pub mod trash;
 pub mod vault_menu;
 pub mod vault_switcher;
 pub mod welcome;

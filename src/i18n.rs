@@ -294,6 +294,12 @@ pub struct Strings {
     pub code_language_placeholder: &'static str,
     pub match_case: &'static str,
     pub whole_word: &'static str,
+    pub trash: &'static str,
+    pub trash_empty: &'static str,
+    pub restore: &'static str,
+    pub empty_trash: &'static str,
+    pub external_change: &'static str,
+    pub reload: &'static str,
 }
 
 pub fn strings(lang: Lang) -> &'static Strings {
@@ -529,6 +535,12 @@ static ES: Strings = Strings {
     code_language_placeholder: "rust, js, python…",
     match_case: "Mayúsculas",
     whole_word: "Palabra completa",
+    trash: "Papelera",
+    trash_empty: "La papelera está vacía.",
+    restore: "Restaurar",
+    empty_trash: "Vaciar papelera",
+    external_change: "Este archivo cambió en disco.",
+    reload: "Recargar",
 };
 
 static EN: Strings = Strings {
@@ -757,6 +769,12 @@ static EN: Strings = Strings {
     code_language_placeholder: "rust, js, python…",
     match_case: "Match case",
     whole_word: "Whole word",
+    trash: "Trash",
+    trash_empty: "Trash is empty.",
+    restore: "Restore",
+    empty_trash: "Empty trash",
+    external_change: "This file changed on disk.",
+    reload: "Reload",
 };
 
 #[cfg(test)]

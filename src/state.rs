@@ -10,7 +10,7 @@ use rune::{Image, ImageCache, Key, KeyEvent, Mark, MarkRange, TextEdit, TextLine
 use crate::format::{self, Format};
 use crate::i18n::{self, Lang, LangSetting, Strings};
 use crate::theme::ACCENT_COUNT;
-use crate::vault::{Command, Event, NoteMeta, SearchHit, VaultIo};
+use crate::vault::{Command, Event, NoteMeta, SearchHit, TrashEntry, VaultIo};
 use crate::wikilink;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -367,11 +367,14 @@ pub struct State {
     pub mode: Mode,
     pub loading: bool,
     pub dirty: bool,
+    pub external_change: Option<String>,
     pub edit_rev: u64,
     pub open_req: u64,
     pub switcher: Option<Switcher>,
     pub link_popup: Option<LinkPopup>,
     pub search: Option<SearchState>,
+    pub trash_open: bool,
+    pub trash_entries: Vec<TrashEntry>,
     pub quick_capture: Option<TextEdit>,
     pub quick_capture_shortcut: bool,
     pub pending_relaunch: bool,
@@ -565,11 +568,14 @@ pub fn init() -> State {
         mode,
         loading: false,
         dirty: false,
+        external_change: None,
         edit_rev: 0,
         open_req: 0,
         switcher: None,
         link_popup: None,
         search: None,
+        trash_open: false,
+        trash_entries: Vec::new(),
         quick_capture: None,
         quick_capture_shortcut,
         pending_relaunch: false,
@@ -785,6 +791,10 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if s.find.is_some() && ev.key == Key::Escape {
         s.find = None;
+        return true;
+    }
+    if s.trash_open && ev.key == Key::Escape {
+        s.close_trash();
         return true;
     }
     if s.table_editor.is_some() && ev.key == Key::Escape {
@@ -3743,6 +3753,22 @@ hr{{border-color:#ccc}}\
         });
     }
 
+    pub fn dismiss_external_change(&mut self) {
+        self.external_change = None;
+    }
+
+    pub fn reload_external_change(&mut self, tx: &mut Tx) {
+        let Some(path) = self.current.clone() else {
+            return;
+        };
+        self.external_change = None;
+        self.loading = true;
+        self.open_req += 1;
+        let req = self.open_req;
+        self.io.send(Command::Read { path, req });
+        tx.focus_when_shown("editor", false);
+    }
+
     pub fn new_note(&mut self) {
         if self.root.is_none() {
             return;
@@ -3774,6 +3800,29 @@ hr{{border-color:#ccc}}\
         self.switcher = Some(Switcher {
             query: TextEdit::new(""),
         });
+    }
+
+    pub fn open_trash(&mut self) {
+        self.settings_open = false;
+        self.switcher = None;
+        self.menu = None;
+        self.search = None;
+        self.palette = None;
+        self.trash_open = true;
+        self.io.send(Command::ListTrash);
+    }
+
+    pub fn close_trash(&mut self) {
+        self.trash_open = false;
+        self.trash_entries.clear();
+    }
+
+    pub fn restore_trash(&mut self, id: &str) {
+        self.io.send(Command::RestoreTrash { id: id.to_string() });
+    }
+
+    pub fn empty_trash(&mut self) {
+        self.io.send(Command::EmptyTrash);
     }
 
     pub fn open_search(&mut self) {
@@ -4141,6 +4190,7 @@ hr{{border-color:#ccc}}\
                 self.highlight_editor();
                 self.loading = false;
                 self.dirty = false;
+                self.external_change = None;
                 self.edit_rev = 0;
                 self.status = Status::Saved;
                 let _ = self.prefs.set("last_note", &path);
@@ -4302,6 +4352,23 @@ hr{{border-color:#ccc}}\
                     self.io.send(Command::Read { path: current, req });
                 }
                 self.search_changed();
+            }
+            Event::Trash { entries } => {
+                self.trash_entries = entries;
+            }
+            Event::TrashRestored { path } => {
+                self.error = None;
+                self.trash_open = true;
+                self.rescan();
+                self.status = Status::Notes(self.notes.len());
+                let _ = path;
+            }
+            Event::ExternalChange { paths } => {
+                if let Some(current) = self.current.clone()
+                    && paths.iter().any(|path| path == &current)
+                {
+                    self.external_change = Some(current);
+                }
             }
             Event::Imported { links } => {
                 if self.current.is_some() && !links.is_empty() {
@@ -4564,6 +4631,7 @@ pub fn scenes() -> &'static [Scene] {
         ("link-dialog-en", link_dialog_en_scene),
         ("image-dialog-en", image_dialog_en_scene),
         ("find-en", find_en_scene),
+        ("trash-en", trash_en_scene),
     ]
 }
 
@@ -4750,6 +4818,25 @@ fn find_en_scene(s: &mut State) {
         whole_word: false,
     });
     s.find_changed();
+}
+
+fn trash_en_scene(s: &mut State) {
+    demo_en(s);
+    s.trash_open = true;
+    s.trash_entries = vec![
+        TrashEntry {
+            id: "demo-1".into(),
+            original: "Notes/Old idea.md".into(),
+            folder: false,
+            deleted_at: 0,
+        },
+        TrashEntry {
+            id: "demo-2".into(),
+            original: "Projects/Archive".into(),
+            folder: true,
+            deleted_at: 0,
+        },
+    ];
 }
 
 fn no_panel_scene(s: &mut State) {

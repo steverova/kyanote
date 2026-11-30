@@ -51,6 +51,9 @@ Shipped and exercised by tests:
 - Light/dark/system themes, six accents, system font picker, text size.
 - English and Spanish UI with system-language detection.
 - File watcher, single-instance behavior, Linux `.desktop`/icon integration.
+- Trash with restore/empty and an external-change reload banner.
+- Persistent `.kyanote/index.json` cache for fast rescans.
+- Code-block language picker and find match-case/whole-word options.
 - Experimental board: cards, text, shapes, lines, arrows, free drawing, pan, zoom, selection.
 
 ---

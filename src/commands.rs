@@ -15,6 +15,7 @@ pub enum CommandId {
     SearchVault,
     QuickSwitcher,
     Settings,
+    OpenTrash,
     OpenVault,
     Refresh,
     ToggleMode,
@@ -112,6 +113,12 @@ impl State {
                 label: t.settings.into(),
                 icon: &icons::SETTINGS,
                 shortcut: "⌘,",
+            },
+            Command {
+                id: CommandId::OpenTrash,
+                label: t.trash.into(),
+                icon: &icons::TRASH,
+                shortcut: "",
             },
             Command {
                 id: CommandId::OpenVault,
@@ -426,6 +433,7 @@ impl State {
             CommandId::SearchVault => self.open_search(),
             CommandId::QuickSwitcher => self.open_switcher(),
             CommandId::Settings => self.open_settings(),
+            CommandId::OpenTrash => self.open_trash(),
             CommandId::OpenVault => crate::ui::open_folder(tx, self.t().open_vault_title),
             CommandId::Refresh => self.rescan(),
             CommandId::ToggleMode => {

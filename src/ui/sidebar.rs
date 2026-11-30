@@ -288,6 +288,13 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                     .grow(1.0),
                 )
                 .child(icon_button(
+                    "sidebar-trash",
+                    &icons::TRASH,
+                    t.trash,
+                    p,
+                    |s: &mut State, _| s.open_trash(),
+                ))
+                .child(icon_button(
                     "sidebar-theme",
                     if s.dark(s.system_dark.get()) {
                         &icons::SUN

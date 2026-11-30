@@ -106,7 +106,10 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
   so links do not break.
 - **Context menus** on notes, folders, and vaults: open in a new tab/window, rename, delete, copy
   path, and reveal in the file manager.
-- **File watcher:** external edits from another editor or Git refresh the tree and links.
+- **File watcher:** external edits from another editor or Git refresh the tree and links. If the
+  open note changes on disk, a banner offers **Reload** without leaving the editor.
+- **Trash:** deleting notes and folders moves them to a vault trash with **Restore** and **Empty
+  trash** actions.
 - **Attachments by drag and drop or paste:** images and files are copied into the note's folder and
   linked. Inserted, dropped, or pasted images land next to the note (not in a global `Adjuntos/`
   folder).
@@ -139,7 +142,7 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
 - **`[[wikilink]]` autocomplete** while typing: arrow keys to navigate, Enter/Tab to insert.
 - **Wikilinks** with navigation, missing-note creation, and a **backlinks** panel.
 - **Interactive task lists** in preview: ticking `- [ ]` updates the Markdown.
-- **Code blocks** with a copy button in preview.
+- **Code blocks** with a language picker when inserting and a copy button in preview.
 - **Properties/frontmatter:** a field panel and a YAML editor.
 - **JSON formatter** (`⌘⇧J` / `Ctrl+Shift+J`) for the note or the selection.
 - **Micro-animations** with Rune springs: hover states, sliding switches, menus, dialogs, and
@@ -150,7 +153,7 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
 - **Quick switcher** (`⌘O` / `Ctrl+O`) with fuzzy matching, including creating a new note by
   typing its name.
 - **Find/replace in the current note** (`⌘F` / `Ctrl+F`) with match count, previous/next,
-  replace one, and replace all.
+  replace one, replace all, match case, and whole word.
 - **Full-text vault search** (`⌘⇧F` / `Ctrl+Shift+F`) with excerpts and `#tag` search.
 - **Command palette** (`⌘P` / `Ctrl+P`) with every command and its shortcut.
 - **Back/forward history** (`⌘[` / `⌘]`) and toolbar arrows.
