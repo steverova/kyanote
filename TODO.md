@@ -20,7 +20,7 @@
 - [x] Find/replace options: match case and whole word.
 - [ ] Link autocomplete for Markdown links, broken-link check.
 - [ ] Image resize/caption/replace controls.
-- [ ] Session restore: scroll and caret per tab.
+- [x] Session restore: scroll and caret per tab.
 - [ ] Tabs: drag to reorder and move into split panes.
 - [x] External-change conflict banner.
 - [ ] True Live Preview (rendered text, raw only on the active line).
@@ -99,4 +99,5 @@
 - [x] External links/images open in the system browser; preview selection context menu.
 - [x] Debounced highlighting/images and accessibility labels.
 - [x] UI autosave debounce, safe flush points, and image cache trimming.
+- [x] Scroll position restored per tab (caret was already kept in the parked buffer).
 - [x] 118 tests passing; `fmt` and `clippy` clean.

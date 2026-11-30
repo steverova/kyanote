@@ -124,6 +124,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         }
     }
 
+    let scroll_live = s.scroll_live.clone();
     col()
         .key("hybrid")
         .w_full()
@@ -132,6 +133,9 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         .min_h(0.0)
         .scroll(ScrollSpec {
             stick_bottom: false,
+        })
+        .on_scroll_offset(move |pos| {
+            scroll_live.set(pos.offset[1]);
         })
         .child(row().w_full().justify_center().child(pane))
 }

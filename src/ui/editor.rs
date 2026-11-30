@@ -438,6 +438,10 @@ fn source(s: &State, p: &Palette) -> El {
     } else {
         scroll.scroll_xy()
     };
+    let scroll_live = s.scroll_live.clone();
+    scroll = scroll.on_scroll_offset(move |pos| {
+        scroll_live.set(pos.offset[1]);
+    });
     if wrap && s.readable_width {
         scroll.child(
             row().key("editor-center").w_full().justify_center().child(
@@ -463,6 +467,7 @@ fn preview(s: &State, p: &Palette, dark: bool) -> El {
     if s.readable_width {
         page = page.max_w(760.0);
     }
+    let scroll_live = s.scroll_live.clone();
     col()
         .key("preview")
         .w_full()
@@ -470,6 +475,9 @@ fn preview(s: &State, p: &Palette, dark: bool) -> El {
         .min_h(0.0)
         .scroll(ScrollSpec {
             stick_bottom: false,
+        })
+        .on_scroll_offset(move |pos| {
+            scroll_live.set(pos.offset[1]);
         })
         .on_secondary_press(|s: &mut State, press, tx: &mut Tx| {
             if let Some(text) = tx.text_selection().map(|sel| sel.text().to_string())

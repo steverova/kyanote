@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use rune::prefs::Prefs;
-use rune::{Image, ImageCache, Key, KeyEvent, Mark, MarkRange, TextEdit, TextLine, Tx};
+use rune::{Image, ImageCache, Key, KeyEvent, Live, Mark, MarkRange, TextEdit, TextLine, Tx};
 
 use crate::format::{self, Format};
 use crate::i18n::{self, Lang, LangSetting, Strings};
@@ -307,6 +307,7 @@ pub struct ParkedTab {
     pub mode: Mode,
     pub dirty: bool,
     pub edit_rev: u64,
+    pub scroll: f32,
 }
 
 #[derive(Clone)]
@@ -369,6 +370,7 @@ pub struct State {
     pub loading: bool,
     pub dirty: bool,
     pub external_change: Option<String>,
+    pub scroll_live: Live<f32>,
     highlight_due: Option<Instant>,
     save_due: Option<Instant>,
     pub edit_rev: u64,
@@ -575,6 +577,7 @@ pub fn init() -> State {
         loading: false,
         dirty: false,
         external_change: None,
+        scroll_live: Live::new(0.0),
         highlight_due: None,
         save_due: None,
         edit_rev: 0,
@@ -2268,6 +2271,7 @@ impl State {
                 mode: self.mode,
                 dirty: self.dirty,
                 edit_rev: self.edit_rev,
+                scroll: self.scroll_live.get(),
             },
         );
         Some(path)
@@ -2286,12 +2290,20 @@ impl State {
             self.dirty = tab.dirty;
             self.edit_rev = tab.edit_rev;
             self.loading = false;
+            self.scroll_live.set(tab.scroll);
+            let key = match tab.mode {
+                Mode::Source => "source",
+                Mode::Hybrid => "hybrid",
+                Mode::Preview => "preview",
+            };
+            tx.scroll_to_instant(key, 0.0, tab.scroll);
             self.status = if tab.dirty {
                 Status::Idle
             } else {
                 Status::Saved
             };
         } else {
+            self.scroll_live.set(0.0);
             self.open_req += 1;
             self.loading = true;
             self.io.send(Command::Read {
