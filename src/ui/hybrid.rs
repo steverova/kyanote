@@ -108,7 +108,19 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                     .child(field),
             );
         } else {
-            let rendered = super::markdown::render(s, p, dark, block_source, false);
+            let version = (
+                block_source,
+                dark,
+                s.readable_width,
+                s.editor_size.to_bits(),
+                s.copied_code,
+                s.accent,
+                s.current.as_deref().unwrap_or(""),
+                s.images.values().filter(|entry| entry.ready).count(),
+            );
+            let rendered = rune::memo(format!("hybrid-block-{index}"), version, || {
+                super::markdown::render(s, p, dark, block_source, false)
+            });
             let target = absolute.clone();
             pane = pane.child(
                 el().key(format!("hybrid-block-{index}"))

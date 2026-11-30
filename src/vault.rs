@@ -1937,6 +1937,32 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "benchmark: creates 10k notes"]
+    fn bench_scan_10k_notes() {
+        let dir = std::env::temp_dir().join(format!("kyanote-bench-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for index in 0..10_000 {
+            fs::write(
+                dir.join(format!("Nota {index}.md")),
+                format!(
+                    "# Nota {index}\n\nContenido de prueba.\n\n#tag{} [[Otra]]\n",
+                    index % 100
+                ),
+            )
+            .unwrap();
+        }
+        let cold = Instant::now();
+        assert_eq!(scan(&dir).len(), 10_000);
+        let cold = cold.elapsed();
+        let warm = Instant::now();
+        assert_eq!(scan(&dir).len(), 10_000);
+        let warm = warm.elapsed();
+        eprintln!("scan 10k notes: cold {cold:?}, cached {warm:?}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn scan_keeps_and_refreshes_the_index_cache() {
         let dir = std::env::temp_dir().join(format!("kyanote-index-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);

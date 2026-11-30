@@ -326,6 +326,17 @@ the wrapped gutter.
 
 The PDF test is skipped only when Chrome/Chromium, `wkhtmltopdf`, or `weasyprint` is unavailable.
 
+## Performance
+
+- Syntax highlighting and image scans are debounced while typing, and inactive Hybrid blocks are
+  memoized.
+- Autosave is debounced in both the UI and the worker, with immediate flush on tab switch, close,
+  or quit.
+- `.kyanote/index.json` caches note metadata by `mtime` and size; folders such as `target`,
+  `dist`, `build`, `out`, `node_modules`, and dotfolders are ignored.
+- On a development machine, scanning **10,000 notes** takes roughly **170 ms cold** and **78 ms
+  with the index cache** (`cargo test bench_scan_10k -- --ignored`).
+
 ## Architecture
 
 ```

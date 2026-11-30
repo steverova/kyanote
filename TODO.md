@@ -70,12 +70,13 @@
 
 ## P4 — Quality
 
+- [x] Memoize inactive Hybrid blocks so typing only rebuilds the active one.
 - [ ] Virtualize Hybrid blocks for huge notes.
 - [x] Debounced syntax highlighting and image scans while typing.
 - [x] Persistent index for fast rescans.
 - [x] UI-side autosave debounce with flush on tab switch/close/quit.
 - [x] Image cache trimmed when it grows past the current note.
-- [ ] Benchmarks for a 10k-note vault.
+- [x] Benchmarks for a 10k-note vault (`cold ~170 ms, cached ~78 ms`).
 - [ ] Golden screenshot tests per mode.
 - [x] Accessibility labels on text fields and table cells.
 - [x] Tree items and tabs expose roles, labels and expanded state.
@@ -100,4 +101,5 @@
 - [x] Debounced highlighting/images and accessibility labels.
 - [x] UI autosave debounce, safe flush points, and image cache trimming.
 - [x] Scroll position restored per tab (caret was already kept in the parked buffer).
+- [x] Inactive Hybrid blocks memoized by content/theme/image readiness.
 - [x] 118 tests passing; `fmt` and `clippy` clean.
