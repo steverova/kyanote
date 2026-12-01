@@ -1062,6 +1062,42 @@ fn e2e_new_board_uses_the_current_note_folder() {
 }
 
 #[test]
+fn e2e_board_context_menu_renames_the_file() {
+    let mut app = E2e::new(
+        "board-rename",
+        &[
+            ("Nota.md", "# Nota\n"),
+            (
+                "Boards/board.excalidraw",
+                "{\"type\":\"excalidraw\",\"version\":2,\"elements\":[],\"appState\":{},\"files\":{}}",
+            ),
+        ],
+    );
+    app.refresh();
+    let (x, y) = app
+        .rt()
+        .find("row-Boards/board.excalidraw")
+        .expect("board row");
+    app.right_click_at(x, y);
+    app.click("ctx-board-rename");
+    app.state_mut()
+        .rename_board
+        .as_mut()
+        .expect("rename dialog")
+        .value = rune::TextEdit::new("Mapa");
+    app.click("board-rename-submit");
+    assert!(
+        app.wait(|s| s
+            .board_files
+            .iter()
+            .any(|name| name == "Boards/Mapa.excalidraw")),
+        "the renamed board replaces the old entry"
+    );
+    assert!(app.dir.join("Boards/Mapa.excalidraw").exists());
+    assert!(!app.dir.join("Boards/board.excalidraw").exists());
+}
+
+#[test]
 fn e2e_board_context_menu_deletes_the_file() {
     let mut app = E2e::new(
         "board-delete",
@@ -1076,7 +1112,7 @@ fn e2e_board_context_menu_deletes_the_file() {
     app.refresh();
     let (x, y) = app
         .rt()
-        .find("board-row-Boards/board.excalidraw")
+        .find("row-Boards/board.excalidraw")
         .expect("board row");
     app.right_click_at(x, y);
     assert!(matches!(
@@ -1133,8 +1169,7 @@ fn e2e_board_files_appear_in_the_sidebar() {
         "the vault lists board files"
     );
     app.refresh();
-    assert!(app.rt().find("boards-section").is_some());
-    app.click("board-row-Boards/board.excalidraw");
+    app.click("row-Boards/board.excalidraw");
     assert!(app.state().board_open);
     assert_eq!(app.state().board_file, "Boards/board.excalidraw");
     app.click("new-board-sidebar");

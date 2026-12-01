@@ -24,7 +24,11 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         if !s.row_visible(i) {
             continue;
         }
-        let selected = !entry.is_dir && s.current.as_deref() == Some(entry.path.as_str());
+        let selected = if entry.is_board {
+            s.board_open && s.board_file == entry.path
+        } else {
+            !entry.is_dir && s.current.as_deref() == Some(entry.path.as_str())
+        };
         let mut item = row()
             .key(format!("row-{}", entry.path))
             .role("treeitem")
@@ -89,6 +93,22 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                 .on_press_tx(move |s: &mut State, _| s.toggle_dir(&path))
                 .on_secondary_press(move |s: &mut State, press, _| {
                     s.open_menu(press.x, press.y, MenuTarget::Folder(menu_path.clone()));
+                });
+        } else if entry.is_board {
+            let file = entry.path.clone();
+            let menu_file = entry.path.clone();
+            item = item
+                .child(icon(&icons::BOARD, 14.0).color(if selected { p.accent } else { p.faint }))
+                .child(
+                    text(entry.name.trim_end_matches(".excalidraw"))
+                        .font(type_::label())
+                        .color(if selected { p.text } else { p.muted })
+                        .truncate()
+                        .grow(1.0),
+                )
+                .on_press(move |s: &mut State| s.open_board_file(&file))
+                .on_secondary_press(move |s: &mut State, press, _| {
+                    s.open_menu(press.x, press.y, MenuTarget::Board(menu_file.clone()));
                 });
         } else {
             let path = entry.path.clone();
@@ -185,6 +205,28 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                         .color(p.muted)
                         .grow(1.0),
                 ),
+        )
+        .child(
+            row()
+                .key("new-board-sidebar")
+                .role("button")
+                .focusable(true)
+                .label(t.new_board)
+                .w_full()
+                .h(28.0)
+                .px(8.0)
+                .gap(7.0)
+                .center_y()
+                .radius(6.0)
+                .hover(p.hover)
+                .on_press(|s: &mut State| s.new_board_file())
+                .child(icon(&icons::BOARD, 14.0).color(p.accent))
+                .child(
+                    text(t.new_board)
+                        .font(type_::label())
+                        .color(p.muted)
+                        .grow(1.0),
+                ),
         );
 
     let search = row()
@@ -259,13 +301,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         tree = tree.child(empty);
     }
     let content = match s.sidebar_view {
-        SidebarView::Files => col()
-            .key("files-pane")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .child(boards_section(s, p, t))
-            .child(tree),
+        SidebarView::Files => tree,
         SidebarView::Bookmarks => notes_view(s, p, t, true),
         SidebarView::Recent => notes_view(s, p, t, false),
         SidebarView::Tags => tags_view(s, p, t),
@@ -380,85 +416,6 @@ fn views_bar(s: &State, p: &Palette, t: &crate::i18n::Strings) -> El {
             p,
             |s: &mut State, _| s.set_sidebar_view(SidebarView::Recent),
         ))
-}
-
-fn boards_section(s: &State, p: &Palette, t: &crate::i18n::Strings) -> El {
-    let mut section = col()
-        .key("boards-section")
-        .w_full()
-        .gap(1.0)
-        .px(6.0)
-        .pt(4.0)
-        .pb(2.0);
-    section = section.child(
-        row()
-            .key("boards-head")
-            .w_full()
-            .h(24.0)
-            .px(6.0)
-            .center_y()
-            .gap(6.0)
-            .child(icon(&icons::BOARD, 13.0).color(p.accent))
-            .child(
-                text(t.boards)
-                    .font(type_::section())
-                    .color(p.accent)
-                    .grow(1.0),
-            )
-            .child(
-                row()
-                    .key("new-board-sidebar")
-                    .role("button")
-                    .focusable(true)
-                    .label(t.new_board)
-                    .size(22.0, 22.0)
-                    .center()
-                    .radius(5.0)
-                    .hover(p.hover)
-                    .on_press(|s: &mut State| s.new_board_file())
-                    .micro_press()
-                    .child(icon(&icons::PLUS, 13.0).color(p.faint)),
-            ),
-    );
-    for name in &s.board_files {
-        let selected = s.board_open && s.board_file == *name;
-        let file = name.clone();
-        section = section.child(
-            row()
-                .key(format!("board-row-{name}"))
-                .role("button")
-                .focusable(true)
-                .label(name.clone())
-                .w_full()
-                .h(26.0)
-                .px(6.0)
-                .gap(6.0)
-                .center_y()
-                .radius(5.0)
-                .fill(if selected { p.accent_soft } else { p.sidebar })
-                .hover(p.hover)
-                .on_press(move |s: &mut State| s.open_board_file(&file))
-                .on_secondary_press({
-                    let file = name.clone();
-                    move |s: &mut State, press, _| {
-                        s.open_menu(
-                            press.x,
-                            press.y,
-                            crate::state::MenuTarget::Board(file.clone()),
-                        );
-                    }
-                })
-                .child(icon(&icons::BOARD, 13.0).color(if selected { p.accent } else { p.faint }))
-                .child(
-                    text(name.clone())
-                        .font(type_::label())
-                        .color(if selected { p.text } else { p.muted })
-                        .truncate()
-                        .grow(1.0),
-                ),
-        );
-    }
-    section
 }
 
 fn tags_view(s: &State, p: &Palette, t: &crate::i18n::Strings) -> El {

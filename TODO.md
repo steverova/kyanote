@@ -1,6 +1,6 @@
 # Kyanote completion loop
 
-> **Release policy:** v0.6.6 is published. Bump, push, tag and release only when the user asks.
+> **Release policy:** v0.6.7 is published. Bump, push, tag and release only when the user asks.
 > Work locally and keep this checklist current.
 
 ## P0 — Editor core
@@ -132,8 +132,8 @@
 - [x] Board saved as `Boards/board.excalidraw`; legacy `board.json` migrates on open.
 - [x] Board file now uses the Excalidraw JSON envelope; PNG export is native `resvg`.
 - [x] New board is created in the current note's folder and remembers the last board file.
-- [x] Sidebar **Boards** section lists board files anywhere in the vault and opens them.
-- [x] New board is created in the current note's folder; right-click deletes a board.
+- [x] Board files appear in the normal file tree anywhere in the vault.
+- [x] New board is created in the current note's folder; right-click renames or deletes a board.
 - [x] Board text size/font changes commit the inline editor instead of panicking.
 - [x] Rune updated to commit `45e2375`.
-- [x] 152 tests passing; `fmt` and `clippy` clean.
+- [x] 153 tests passing; `fmt` and `clippy` clean.

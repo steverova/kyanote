@@ -135,6 +135,71 @@ pub fn tag_rename(s: &State, p: &Palette) -> El {
     layer("tag-rename-layer", panel)
 }
 
+pub fn board_rename(s: &State, p: &Palette) -> El {
+    let Some(dialog) = &s.rename_board else {
+        return el();
+    };
+    let t = s.t();
+    let field = text_input(
+        &dialog.value,
+        type_::scaled(TextStyle::new(15.0, 400.0).lh(21.0)),
+    )
+    .key("board-rename-input")
+    .autofocus()
+    .single_line()
+    .w_full()
+    .label(t.rename)
+    .color(p.text)
+    .caret(p.accent, p.accent.alpha(0.24))
+    .on_edit(|s: &mut State| &mut s.rename_board.as_mut().expect("board rename open").value)
+    .on_submit(|s: &mut State, _: &mut Tx| s.submit_board_rename());
+
+    let panel = col()
+        .key("board-rename-dialog")
+        .w(440.0)
+        .gap(10.0)
+        .padding(18.0)
+        .radius(12.0)
+        .fill(p.card)
+        .border(1.0, p.border)
+        .shadow(24.0, 50.0, rune::Color::BLACK.alpha(0.38))
+        .micro_dialog()
+        .child(text(t.rename).font(type_::title()).color(p.text))
+        .child(
+            text(dialog.from.clone())
+                .font(type_::section())
+                .color(p.faint)
+                .wrap(),
+        )
+        .child(el().py(2.0).child(field))
+        .child(
+            row()
+                .w_full()
+                .justify_end()
+                .gap(8.0)
+                .child(button(
+                    "board-rename-cancel",
+                    t.cancel,
+                    p,
+                    ButtonKind::Secondary,
+                    |s: &mut State, _| {
+                        s.rename_board = None;
+                    },
+                ))
+                .child(button(
+                    "board-rename-submit",
+                    t.rename,
+                    p,
+                    ButtonKind::Primary,
+                    |s: &mut State, _| {
+                        s.submit_board_rename();
+                    },
+                )),
+        );
+
+    layer("board-rename-layer", panel)
+}
+
 pub fn new_folder(s: &State, p: &Palette) -> El {
     let Some(dialog) = &s.new_folder else {
         return el();

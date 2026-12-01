@@ -204,6 +204,7 @@ pub struct Row {
     pub path: String,
     pub name: String,
     pub is_dir: bool,
+    pub is_board: bool,
     pub depth: usize,
     pub parent: Option<usize>,
 }
@@ -556,6 +557,7 @@ pub struct State {
     pub new_folder: Option<NewFolder>,
     pub menu: Option<ContextMenu>,
     pub rename: Option<RenameDialog>,
+    pub rename_board: Option<RenameDialog>,
     pub tag_rename: Option<TagRename>,
     pub tabs: Vec<String>,
     pub active_tab: usize,
@@ -838,6 +840,7 @@ pub fn init() -> State {
         new_folder: None,
         menu: None,
         rename: None,
+        rename_board: None,
         tag_rename: None,
         tabs: Vec::new(),
         active_tab: 0,
@@ -1002,10 +1005,15 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             _ => {}
         }
     }
-    if s.rename.is_some() || s.confirm.is_some() || s.new_folder.is_some() || s.tag_rename.is_some()
+    if s.rename.is_some()
+        || s.rename_board.is_some()
+        || s.confirm.is_some()
+        || s.new_folder.is_some()
+        || s.tag_rename.is_some()
     {
         if ev.key == Key::Escape {
             s.rename = None;
+            s.rename_board = None;
             s.tag_rename = None;
             s.confirm = None;
             s.new_folder = None;
@@ -1601,6 +1609,7 @@ impl State {
         if !self.board_files.contains(&self.board_file) {
             self.board_files.push(self.board_file.clone());
             self.board_files.sort_by_key(|name| name.to_lowercase());
+            self.rebuild_rows();
         }
         let _ = self.prefs.set("board_file", &self.board_file);
         self.new_board();
@@ -1691,6 +1700,7 @@ impl State {
         if !self.board_files.contains(&self.board_file) {
             self.board_files.push(self.board_file.clone());
             self.board_files.sort_by_key(|name| name.to_lowercase());
+            self.rebuild_rows();
         }
         self.board_update_bindings();
         let Some(path) = self.board_path() else {
@@ -3863,6 +3873,54 @@ hr{{border-color:#ccc}}\
         });
     }
 
+    pub fn start_board_rename(&mut self, path: &str) {
+        self.menu = None;
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let stem = name
+            .strip_suffix(".excalidraw")
+            .or_else(|| name.strip_suffix(".json"))
+            .unwrap_or(name)
+            .to_string();
+        let mut input = TextEdit::new(&stem);
+        input.set_caret(stem.len());
+        self.rename_board = Some(RenameDialog {
+            from: path.to_string(),
+            value: input,
+        });
+    }
+
+    pub fn submit_board_rename(&mut self) {
+        let Some(dialog) = self.rename_board.take() else {
+            return;
+        };
+        let name = dialog.value.text.trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        let extension = dialog
+            .from
+            .rsplit_once('.')
+            .map(|(_, ext)| ext)
+            .unwrap_or("excalidraw");
+        let name = name
+            .strip_suffix(&format!(".{extension}"))
+            .unwrap_or(&name)
+            .to_string();
+        let parent = dialog
+            .from
+            .rsplit_once('/')
+            .map(|(dir, _)| format!("{dir}/"))
+            .unwrap_or_default();
+        let to = format!("{parent}{name}.{extension}");
+        if to == dialog.from {
+            return;
+        }
+        self.io.send(Command::RenameBoard {
+            from: dialog.from,
+            to,
+        });
+    }
+
     pub fn follow_link(&mut self, url: &str, tx: &mut Tx) {
         if url == "kyanote://underline" {
             return;
@@ -5178,6 +5236,8 @@ hr{{border-color:#ccc}}\
         };
         if row.is_dir {
             self.toggle_dir(&path);
+        } else if row.is_board {
+            self.open_board_file(&path);
         } else {
             self.open_note(&path, tx);
         }
@@ -5190,7 +5250,7 @@ hr{{border-color:#ccc}}\
     }
 
     pub fn rebuild_rows(&mut self) {
-        self.rows = build_rows(&self.notes, &self.pinned);
+        self.rows = build_rows(&self.notes, &self.board_files, &self.pinned);
     }
 
     pub fn is_pinned(&self, path: &str) -> bool {
@@ -5298,6 +5358,9 @@ hr{{border-color:#ccc}}\
                     boards.sort_by_key(|name| name.to_lowercase());
                 }
                 self.board_files = boards;
+                for board in self.board_files.clone() {
+                    self.expand_parents(&board);
+                }
                 let paths: HashSet<String> = self.notes.iter().map(|n| n.path.clone()).collect();
                 let active_path = self.tabs.get(self.active_tab).cloned();
                 self.tabs.retain(|path| paths.contains(path));
@@ -5451,6 +5514,20 @@ hr{{border-color:#ccc}}\
                 self.rebuild_rows();
                 self.status = Status::Saved;
                 self.menu = None;
+            }
+            Event::BoardRenamed { from, to } => {
+                for name in &mut self.board_files {
+                    if *name == from {
+                        *name = to.clone();
+                    }
+                }
+                self.board_files.sort_by_key(|name| name.to_lowercase());
+                if self.board_file == from {
+                    self.board_file = to.clone();
+                    let _ = self.prefs.set("board_file", &self.board_file);
+                }
+                self.expand_parents(&to);
+                self.rebuild_rows();
             }
             Event::Deleted { path } => {
                 self.board_files.retain(|name| name != &path);
@@ -5815,10 +5892,21 @@ fn fuzzy_score(query: &str, text: &str) -> Option<i32> {
 struct Trie {
     dirs: BTreeMap<String, Trie>,
     notes: Vec<String>,
+    boards: Vec<String>,
 }
 
-fn build_rows(notes: &[NoteMeta], pinned: &HashSet<String>) -> Vec<Row> {
+fn build_rows(notes: &[NoteMeta], boards: &[String], pinned: &HashSet<String>) -> Vec<Row> {
     let mut trie = Trie::default();
+    for board in boards {
+        let parts: Vec<&str> = board.split('/').collect();
+        let mut node = &mut trie;
+        for part in &parts[..parts.len().saturating_sub(1)] {
+            node = node.dirs.entry((*part).to_string()).or_default();
+        }
+        if let Some(last) = parts.last() {
+            node.boards.push((*last).to_string());
+        }
+    }
     for note in notes {
         let parts: Vec<&str> = note.path.split('/').collect();
         let mut node = &mut trie;
@@ -5845,6 +5933,7 @@ fn flatten(
     enum Item<'a> {
         Dir(&'a String, &'a Trie),
         Note(&'a String),
+        Board(&'a String),
     }
     let mut items: Vec<Item> = Vec::new();
     for (name, child) in &trie.dirs {
@@ -5853,10 +5942,13 @@ fn flatten(
     for name in &trie.notes {
         items.push(Item::Note(name));
     }
+    for name in &trie.boards {
+        items.push(Item::Board(name));
+    }
     items.sort_by_key(|item| {
         let (name, is_dir) = match item {
             Item::Dir(name, _) => (*name, true),
-            Item::Note(name) => (*name, false),
+            Item::Note(name) | Item::Board(name) => (*name, false),
         };
         let path = if base.is_empty() {
             name.clone()
@@ -5879,6 +5971,7 @@ fn flatten(
                     path: path.clone(),
                     name: name.clone(),
                     is_dir: true,
+                    is_board: false,
                     depth,
                     parent,
                 });
@@ -5894,6 +5987,22 @@ fn flatten(
                     path,
                     name: name.clone(),
                     is_dir: false,
+                    is_board: false,
+                    depth,
+                    parent,
+                });
+            }
+            Item::Board(name) => {
+                let path = if base.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{base}/{name}")
+                };
+                rows.push(Row {
+                    path,
+                    name: name.clone(),
+                    is_dir: false,
+                    is_board: true,
                     depth,
                     parent,
                 });
@@ -7094,7 +7203,7 @@ mod tests {
     #[test]
     fn flattens_dirs_before_notes() {
         let notes = vec![note("b.md", ""), note("a/x.md", ""), note("a/y.md", "")];
-        let rows = build_rows(&notes, &HashSet::new());
+        let rows = build_rows(&notes, &[], &HashSet::new());
         let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(names, ["a", "x.md", "y.md", "b.md"]);
         assert_eq!(rows[1].depth, 1);
@@ -7106,7 +7215,7 @@ mod tests {
         let notes = vec![note("b.md", ""), note("a.md", ""), note("c/x.md", "")];
         let mut pinned = HashSet::new();
         pinned.insert("b.md".to_string());
-        let rows = build_rows(&notes, &pinned);
+        let rows = build_rows(&notes, &[], &pinned);
         let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(names, ["b.md", "c", "x.md", "a.md"]);
     }

@@ -76,6 +76,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.rename.is_some() {
         root = root.child(ui::dialogs::rename(s, &p));
     }
+    if s.rename_board.is_some() {
+        root = root.child(ui::dialogs::board_rename(s, &p));
+    }
     if s.tag_rename.is_some() {
         root = root.child(ui::dialogs::tag_rename(s, &p));
     }

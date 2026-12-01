@@ -129,6 +129,10 @@ pub enum Command {
         from: String,
         to: String,
     },
+    RenameBoard {
+        from: String,
+        to: String,
+    },
     Delete {
         path: String,
     },
@@ -253,6 +257,10 @@ pub enum Event {
         from: String,
         to: String,
         notes: Vec<NoteMeta>,
+    },
+    BoardRenamed {
+        from: String,
+        to: String,
     },
     Deleted {
         path: String,
@@ -594,6 +602,28 @@ fn handle(
             }
             Err(err) => emit(events, wake, Event::Error(err)),
         },
+        Command::RenameBoard { from, to } => {
+            let Some(root) = root.as_deref() else {
+                return;
+            };
+            let from_path = root.join(from.replace('/', std::path::MAIN_SEPARATOR_STR));
+            let to_path = root.join(to.replace('/', std::path::MAIN_SEPARATOR_STR));
+            if to_path.exists() {
+                emit(
+                    events,
+                    wake,
+                    Event::Error(format!("Ya existe {}", to_path.display())),
+                );
+            } else if let Err(err) = fs::rename(&from_path, &to_path) {
+                emit(
+                    events,
+                    wake,
+                    Event::Error(format!("No se pudo renombrar: {err}")),
+                );
+            } else {
+                emit(events, wake, Event::BoardRenamed { from, to });
+            }
+        }
         Command::Delete { path } => match trash_path(root.as_deref(), &path) {
             Ok(()) => emit(events, wake, Event::Deleted { path }),
             Err(err) => emit(events, wake, Event::Error(err)),
