@@ -1,6 +1,6 @@
 # Kyanote completion loop
 
-> **Release policy:** v0.1.0 is published. Bump, push, tag and release only when the user asks.
+> **Release policy:** v0.1.0 is the base release. Bump, push, tag and release only when the user asks.
 > Work locally and keep this checklist current.
 
 ## P0 — Editor core
@@ -136,4 +136,4 @@
 - [x] Right-click a folder or empty sidebar to create a board there; right-click a board to rename/delete.
 - [x] Board text size/font changes commit the inline editor instead of panicking.
 - [x] Rune updated to commit `45e2375`.
-- [x] 153 tests passing; `fmt` and `clippy` clean.
+- [x] 155 tests passing; `fmt` and `clippy` clean.
