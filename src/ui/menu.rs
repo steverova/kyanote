@@ -194,6 +194,17 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                     s.new_note_in(&pth);
                 },
             ));
+            if s.board_enabled {
+                let pth = path.clone();
+                panel = panel.child(item(
+                    "ctx-new-board-here",
+                    &icons::BOARD,
+                    t.new_board,
+                    p,
+                    false,
+                    move |s, _| s.new_board_in(&pth),
+                ));
+            }
             let pinned = s.is_pinned(path);
             let pth = path.clone();
             panel = panel.child(item(
@@ -432,7 +443,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                     t.new_board,
                     p,
                     false,
-                    |s, _| s.new_board(),
+                    |s, _| s.new_board_in(""),
                 ));
             }
             panel = panel.child(separator(p, &mut separator_index));

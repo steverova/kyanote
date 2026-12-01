@@ -1056,8 +1056,11 @@ fn e2e_new_board_uses_the_current_note_folder() {
     app.rt()
         .update(|s, tx| s.open_note("Proyectos/Nota.md", tx));
     assert!(app.wait(|s| s.current.as_deref() == Some("Proyectos/Nota.md")));
+    app.state_mut().board_enabled = true;
     app.refresh();
-    app.click("new-board-sidebar");
+    let (x, y) = app.rt().find("row-Proyectos").expect("folder row");
+    app.right_click_at(x, y);
+    app.click("ctx-new-board-here");
     assert_eq!(app.state().board_file, "Proyectos/Board.excalidraw");
 }
 
@@ -1172,11 +1175,18 @@ fn e2e_board_files_appear_in_the_sidebar() {
     app.click("row-Boards/board.excalidraw");
     assert!(app.state().board_open);
     assert_eq!(app.state().board_file, "Boards/board.excalidraw");
-    app.click("new-board-sidebar");
+    app.rt().update(|s, _| s.new_board_in(""));
     assert_eq!(app.state().board_file, "Board.excalidraw");
+    let path = app.dir.join("Board.excalidraw");
+    let start = std::time::Instant::now();
+    while !path.exists() && start.elapsed() < std::time::Duration::from_secs(5) {
+        app.frame();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(path.exists(), "New board writes its file");
     assert!(
         app.wait(|s| s.board_files.iter().any(|name| name == "Board.excalidraw")),
-        "the new board joins the sidebar list: {:?}",
+        "the new board joins the file tree: {:?}",
         app.state().board_files
     );
 }

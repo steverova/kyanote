@@ -183,94 +183,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                     p,
                     |s: &mut State, tx: &mut Tx| open_folder(tx, s.t().open_vault_title),
                 )),
-        )
-        .child(
-            row()
-                .key("new-note")
-                .role("button")
-                .focusable(true)
-                .label(t.new_note)
-                .w_full()
-                .h(28.0)
-                .px(8.0)
-                .gap(7.0)
-                .center_y()
-                .radius(6.0)
-                .hover(p.hover)
-                .on_press_tx(|s: &mut State, _| s.new_note())
-                .child(icon(&icons::FILE_PLUS, 14.0).color(p.accent))
-                .child(
-                    text(t.new_note)
-                        .font(type_::label())
-                        .color(p.muted)
-                        .grow(1.0),
-                ),
-        )
-        .child(
-            row()
-                .key("new-board-sidebar")
-                .role("button")
-                .focusable(true)
-                .label(t.new_board)
-                .w_full()
-                .h(28.0)
-                .px(8.0)
-                .gap(7.0)
-                .center_y()
-                .radius(6.0)
-                .hover(p.hover)
-                .on_press(|s: &mut State| s.new_board_file())
-                .child(icon(&icons::BOARD, 14.0).color(p.accent))
-                .child(
-                    text(t.new_board)
-                        .font(type_::label())
-                        .color(p.muted)
-                        .grow(1.0),
-                ),
         );
-
-    let search = row()
-        .key("search")
-        .w_full()
-        .h(30.0)
-        .px(8.0)
-        .gap(7.0)
-        .center_y()
-        .radius(6.0)
-        .fill(p.bg)
-        .border(1.0, p.border)
-        .hover(p.hover)
-        .on_press(|s: &mut State| s.open_switcher())
-        .child(icon(&icons::SEARCH, 13.0).color(p.faint))
-        .child(
-            text(t.search_placeholder)
-                .font(type_::label())
-                .color(p.faint)
-                .grow(1.0),
-        )
-        .child(text("⌘O").font(type_::section()).color(p.faint));
-
-    let search_all = row()
-        .key("search-all")
-        .role("button")
-        .focusable(true)
-        .label(t.search_all)
-        .w_full()
-        .h(28.0)
-        .px(8.0)
-        .gap(7.0)
-        .center_y()
-        .radius(6.0)
-        .hover(p.hover)
-        .on_press(|s: &mut State| s.open_search())
-        .child(icon(&icons::SEARCH, 13.0).color(p.accent))
-        .child(
-            text(t.search_all)
-                .font(type_::label())
-                .color(p.muted)
-                .grow(1.0),
-        )
-        .child(text("⌘⇧F").font(type_::section()).color(p.faint));
 
     let empty = if s.rows.is_empty() {
         Some(
@@ -318,8 +231,6 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         })
         .child(views_bar(s, p, t))
         .child(header)
-        .child(el().px(10.0).pb(4.0).child(search))
-        .child(el().px(10.0).pb(6.0).child(search_all))
         .child(content)
         .child(vaults_section(s, p, t))
         .child(

@@ -1582,12 +1582,18 @@ impl State {
         self.root.as_ref().map(|root| root.join(&self.board_file))
     }
 
-    /// Create a new board file next to the default one and make it current.
+    /// Create a new board file next to the current note and make it current.
     pub fn new_board_file(&mut self) {
+        let folder = self.note_dir();
+        self.new_board_in(&folder);
+    }
+
+    /// Create a new board file in `folder` (empty for the vault root).
+    pub fn new_board_in(&mut self, folder: &str) {
         let Some(root) = self.root.clone() else {
             return;
         };
-        let parent = self.note_dir();
+        let parent = folder.trim_matches('/');
         let base = if parent.is_empty() {
             String::new()
         } else {
@@ -1609,6 +1615,8 @@ impl State {
         if !self.board_files.contains(&self.board_file) {
             self.board_files.push(self.board_file.clone());
             self.board_files.sort_by_key(|name| name.to_lowercase());
+            let file = self.board_file.clone();
+            self.expand_parents(&file);
             self.rebuild_rows();
         }
         let _ = self.prefs.set("board_file", &self.board_file);

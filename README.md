@@ -209,8 +209,8 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
   follow it when it moves, and a palette button opens stroke/background/width/style defaults that
   new shapes inherit. Freehand strokes and connectors stay unselected while their tool is active,
   so you can keep drawing; switch to Select to box and move one. Text cards support multiple lines
-  and Sans/Mono/Serif families. **New board** creates `Board.excalidraw` in the current note's
-  folder; board files appear in the normal file tree, and right-clicking one offers **Rename** and
+  and Sans/Mono/Serif families. Right-click a folder (or empty sidebar space) for **New board**;
+  board files appear in the normal file tree, and right-clicking one offers **Rename** and
   **Delete**. The board is saved in `Boards/board.excalidraw` by default with the standard
   Excalidraw envelope, and **Export PNG** is in the toolbar. Enable it in Settings.
 
@@ -426,7 +426,7 @@ and inserts blank rows under soft wraps, keeping numbers aligned to source lines
 
 ## Status
 
-Kyanote is at **0.6.7**. The editor, vault, search, graph, export, board, and Linux packaging are usable;
+Kyanote is at **0.6.8**. The editor, vault, search, graph, export, board, and Linux packaging are usable;
 the board is still marked experimental and evolves quickly.
 
 The product plan, phases, and known trade-offs are in [`PLAN.md`](PLAN.md). Packaging details are
