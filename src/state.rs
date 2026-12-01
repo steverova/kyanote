@@ -5538,17 +5538,17 @@ hr{{border-color:#ccc}}\
                 self.rebuild_rows();
             }
             Event::Deleted { path } => {
-                self.board_files.retain(|name| name != &path);
-                if self.board_file == path {
-                    self.board_file = "Boards/board.excalidraw".into();
+                let inside = |candidate: &str| {
+                    candidate == path || candidate.starts_with(&format!("{path}/"))
+                };
+                self.board_files.retain(|name| !inside(name));
+                if inside(&self.board_file) {
+                    self.board_file = "board.excalidraw".into();
                     self.board_cards.clear();
                     self.board_selected = None;
                     self.board_open = false;
                     let _ = self.prefs.set("board_file", &self.board_file);
                 }
-                let inside = |candidate: &str| {
-                    candidate == path || candidate.starts_with(&format!("{path}/"))
-                };
                 self.notes.retain(|n| !inside(&n.path));
                 let was_active = self.current.as_deref().is_some_and(inside);
                 let active_path = self.tabs.get(self.active_tab).cloned();
@@ -5601,6 +5601,7 @@ hr{{border-color:#ccc}}\
             }
             Event::BoardSaved => {}
             Event::BoardLoaded { text } => {
+                let existed = text.is_some();
                 if let Some(text) = text {
                     let cards = if text.trim_start().starts_with('[') {
                         serde_json::from_str::<Vec<BoardCard>>(&text).ok()
@@ -5622,8 +5623,11 @@ hr{{border-color:#ccc}}\
                         self.board_future.clear();
                     }
                 }
-                // Opening a board with no file creates an empty document, so its path is real.
-                self.board_save();
+                // A missing board file is created now; an existing one is not rewritten, so a
+                // folder deleted while its board is open cannot be recreated by this load.
+                if !existed {
+                    self.board_save();
+                }
             }
             Event::SplitLoaded { path, text } => {
                 if let Some(split) = &mut self.split

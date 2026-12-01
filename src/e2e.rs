@@ -1218,6 +1218,67 @@ fn e2e_note_link_modal_inserts_a_wikilink() {
 }
 
 #[test]
+fn e2e_delete_folder_removes_the_open_note_too() {
+    let mut app = E2e::new(
+        "delete-open-folder",
+        &[
+            ("Proyectos/Nota.md", "# Nota\n"),
+            ("Proyectos/Otra.md", "# Otra\n"),
+        ],
+    );
+    app.rt()
+        .update(|s, tx| s.open_note("Proyectos/Nota.md", tx));
+    assert!(app.wait(|s| s.current.as_deref() == Some("Proyectos/Nota.md")));
+    app.state_mut().editor = rune::TextEdit::new("# Unsaved change\n");
+    app.state_mut().on_text_changed();
+    app.state_mut().request_delete("Proyectos");
+    app.state_mut().confirm_delete();
+    let start = std::time::Instant::now();
+    while app.dir.join("Proyectos").exists() && start.elapsed() < std::time::Duration::from_secs(5)
+    {
+        app.frame();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(!app.dir.join("Proyectos").exists());
+    assert!(!app.dir.join("Proyectos/Nota.md").exists());
+    assert!(!app.dir.join("Proyectos/Otra.md").exists());
+    app.refresh();
+    assert!(app.state().current.is_none());
+    assert!(
+        app.rt().find("placeholder").is_some(),
+        "the pick-a-note screen returns"
+    );
+}
+
+#[test]
+fn e2e_delete_folder_removes_the_open_board_too() {
+    let mut app = E2e::new(
+        "delete-open-board",
+        &[
+            ("Nota.md", "# Nota\n"),
+            (
+                "Boards/board.excalidraw",
+                "{\"type\":\"excalidraw\",\"version\":2,\"elements\":[],\"appState\":{},\"files\":{}}",
+            ),
+        ],
+    );
+    app.state_mut().open_board_file("Boards/board.excalidraw");
+    assert!(app.state().board_open);
+    app.state_mut().request_delete("Boards");
+    app.state_mut().confirm_delete();
+    let start = std::time::Instant::now();
+    while (app.dir.join("Boards").exists() || app.state().board_open)
+        && start.elapsed() < std::time::Duration::from_secs(5)
+    {
+        app.frame();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(!app.dir.join("Boards").exists());
+    assert!(!app.state().board_open);
+    assert!(!app.state().board_file.starts_with("Boards/"));
+}
+
+#[test]
 fn e2e_external_change_reloads_silently() {
     let mut app = E2e::new("external-change", &[("Nota.md", "# A\n")]);
     app.open_note("Nota.md");
