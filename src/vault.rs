@@ -1502,24 +1502,45 @@ fn unique_path(root: &Path, rel: &str) -> String {
 }
 
 fn scan_boards(root: &Path) -> Vec<String> {
-    let dir = root.join("Boards");
-    let Ok(entries) = fs::read_dir(&dir) else {
-        return Vec::new();
-    };
-    let mut boards: Vec<String> = entries
-        .flatten()
-        .filter_map(|entry| {
-            let kind = entry.file_type().ok()?;
-            if !kind.is_file() {
-                return None;
-            }
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let lower = name.to_lowercase();
-            (lower.ends_with(".excalidraw") || lower.ends_with(".json")).then_some(name)
-        })
-        .collect();
+    let mut boards = Vec::new();
+    walk_boards(root, root, &mut boards);
     boards.sort_by_key(|name| name.to_lowercase());
     boards
+}
+
+fn walk_boards(root: &Path, dir: &Path, out: &mut Vec<String>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let legacy = dir == root.join("Boards");
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.')
+            || matches!(
+                name.as_str(),
+                "node_modules" | "target" | "dist" | "build" | "out"
+            )
+        {
+            continue;
+        }
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_symlink() {
+            continue;
+        }
+        let path = entry.path();
+        if kind.is_dir() {
+            walk_boards(root, &path, out);
+            continue;
+        }
+        let lower = name.to_lowercase();
+        if (lower.ends_with(".excalidraw") || (legacy && lower.ends_with(".json")))
+            && let Ok(rel) = path.strip_prefix(root)
+        {
+            out.push(rel.to_string_lossy().replace('\\', "/"));
+        }
+    }
 }
 
 fn scan(root: &Path) -> Vec<NoteMeta> {

@@ -18,10 +18,16 @@ struct E2e {
     rt: Option<Runtime<State>>,
     dir: PathBuf,
     out: Vec<PathBuf>,
+    _lock: std::sync::MutexGuard<'static, ()>,
 }
+
+static E2E_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 impl E2e {
     fn new(name: &str, files: &[(&str, &str)]) -> E2e {
+        let lock = E2E_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let dir = std::env::temp_dir().join(format!("kyanote-e2e-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -53,6 +59,7 @@ impl E2e {
             rt: Some(rt),
             dir,
             out: Vec::new(),
+            _lock: lock,
         };
         assert!(app.wait(|s| s.root.is_some()), "the vault opens");
         app
@@ -1044,6 +1051,69 @@ fn e2e_history_restores_a_previous_version() {
 }
 
 #[test]
+fn e2e_new_board_uses_the_current_note_folder() {
+    let mut app = E2e::new("board-folder", &[("Proyectos/Nota.md", "# Nota\n")]);
+    app.rt()
+        .update(|s, tx| s.open_note("Proyectos/Nota.md", tx));
+    assert!(app.wait(|s| s.current.as_deref() == Some("Proyectos/Nota.md")));
+    app.refresh();
+    app.click("new-board-sidebar");
+    assert_eq!(app.state().board_file, "Proyectos/Board.excalidraw");
+}
+
+#[test]
+fn e2e_board_context_menu_deletes_the_file() {
+    let mut app = E2e::new(
+        "board-delete",
+        &[
+            ("Nota.md", "# Nota\n"),
+            (
+                "Boards/board.excalidraw",
+                "{\"type\":\"excalidraw\",\"version\":2,\"elements\":[],\"appState\":{},\"files\":{}}",
+            ),
+        ],
+    );
+    app.refresh();
+    let (x, y) = app
+        .rt()
+        .find("board-row-Boards/board.excalidraw")
+        .expect("board row");
+    app.right_click_at(x, y);
+    assert!(matches!(
+        app.state().menu.as_ref().map(|menu| &menu.target),
+        Some(crate::state::MenuTarget::Board(path)) if path == "Boards/board.excalidraw"
+    ));
+    app.click("ctx-board-delete");
+    assert!(
+        app.wait(|s| !s
+            .board_files
+            .iter()
+            .any(|name| name == "Boards/board.excalidraw")),
+        "the deleted board leaves the sidebar"
+    );
+    assert!(!app.dir.join("Boards/board.excalidraw").exists());
+}
+
+#[test]
+fn e2e_board_text_size_changes_without_crashing() {
+    let mut app = E2e::new("board-text-size", &[("Nota.md", "# Nota\n")]);
+    app.open_note("Nota.md");
+    app.state_mut().board_enabled = true;
+    app.state_mut().board_open = true;
+    app.refresh();
+    let (cx, cy) = app.rt().find("board-canvas").expect("board viewport");
+    app.click("board-tool-text");
+    app.click_at(cx - 80.0, cy - 60.0);
+    app.type_text("Texto");
+    let index = app.state().board_selected.expect("text selected");
+    app.click("board-chip-L");
+    assert_eq!(app.state().board_cards[index].text_size, 24.0);
+    assert_eq!(app.state().board_cards[index].label, "Texto");
+    app.click("board-chip-XL");
+    assert_eq!(app.state().board_cards[index].text_size, 32.0);
+}
+
+#[test]
 fn e2e_board_files_appear_in_the_sidebar() {
     let mut app = E2e::new(
         "board-sidebar",
@@ -1059,14 +1129,14 @@ fn e2e_board_files_appear_in_the_sidebar() {
         app.state()
             .board_files
             .iter()
-            .any(|name| name == "board.excalidraw"),
+            .any(|name| name == "Boards/board.excalidraw"),
         "the vault lists board files"
     );
     app.refresh();
     assert!(app.rt().find("boards-section").is_some());
-    app.click("board-row-board.excalidraw");
+    app.click("board-row-Boards/board.excalidraw");
     assert!(app.state().board_open);
-    assert_eq!(app.state().board_file, "board.excalidraw");
+    assert_eq!(app.state().board_file, "Boards/board.excalidraw");
     app.click("new-board-sidebar");
     assert_eq!(app.state().board_file, "Board.excalidraw");
     assert!(

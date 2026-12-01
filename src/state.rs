@@ -378,6 +378,7 @@ pub enum MenuTarget {
     Actions,
     Selection(String),
     Tag(String),
+    Board(String),
     Editor,
 }
 
@@ -634,7 +635,7 @@ pub fn init() -> State {
     let board_file = prefs
         .get::<String>("board_file")
         .filter(|name| !name.trim().is_empty())
-        .unwrap_or_else(|| "board.excalidraw".into());
+        .unwrap_or_else(|| "Boards/board.excalidraw".into());
     let quick_capture_shortcut = prefs.get::<bool>("quick_capture_shortcut").unwrap_or(false);
     let last = prefs
         .get::<String>("last_vault")
@@ -1570,9 +1571,7 @@ impl State {
     }
 
     fn board_path(&self) -> Option<PathBuf> {
-        self.root
-            .as_ref()
-            .map(|root| root.join("Boards").join(&self.board_file))
+        self.root.as_ref().map(|root| root.join(&self.board_file))
     }
 
     /// Create a new board file next to the default one and make it current.
@@ -1580,15 +1579,20 @@ impl State {
         let Some(root) = self.root.clone() else {
             return;
         };
-        let dir = root.join("Boards");
+        let parent = self.note_dir();
+        let base = if parent.is_empty() {
+            String::new()
+        } else {
+            format!("{parent}/")
+        };
         let mut index = 1;
         let name = loop {
             let candidate = if index == 1 {
-                "Board.excalidraw".to_string()
+                format!("{base}Board.excalidraw")
             } else {
-                format!("Board {index}.excalidraw")
+                format!("{base}Board {index}.excalidraw")
             };
-            if !dir.join(&candidate).exists() {
+            if !root.join(&candidate).exists() {
                 break candidate;
             }
             index += 1;
@@ -1652,6 +1656,13 @@ impl State {
         self.board_file = name.to_string();
         let _ = self.prefs.set("board_file", &self.board_file);
         self.open_board();
+    }
+
+    pub fn delete_board_file(&mut self, path: &str) {
+        self.menu = None;
+        self.io.send(Command::Delete {
+            path: path.to_string(),
+        });
     }
 
     pub fn close_board(&mut self) {
@@ -1942,6 +1953,9 @@ impl State {
     }
 
     pub fn set_board_text_size(&mut self, size: f32) {
+        if self.board_text_edit.is_some() {
+            self.commit_board_text();
+        }
         let indices = self.board_selection_indices();
         if indices.is_empty() {
             return;
@@ -1956,6 +1970,9 @@ impl State {
     }
 
     pub fn set_board_font(&mut self, font: u8) {
+        if self.board_text_edit.is_some() {
+            self.commit_board_text();
+        }
         self.board_font = font.min(2);
         let indices = self.board_selection_indices();
         if indices.is_empty() {
@@ -1971,6 +1988,9 @@ impl State {
     }
 
     pub fn set_board_text_align(&mut self, align: u8) {
+        if self.board_text_edit.is_some() {
+            self.commit_board_text();
+        }
         let indices = self.board_selection_indices();
         if indices.is_empty() {
             return;
@@ -5273,7 +5293,7 @@ hr{{border-color:#ccc}}\
                 self.load_vault_view();
                 self.notes = notes;
                 let mut boards = boards;
-                if !boards.contains(&self.board_file) {
+                if self.board_open && !boards.contains(&self.board_file) {
                     boards.push(self.board_file.clone());
                     boards.sort_by_key(|name| name.to_lowercase());
                 }
@@ -5433,6 +5453,14 @@ hr{{border-color:#ccc}}\
                 self.menu = None;
             }
             Event::Deleted { path } => {
+                self.board_files.retain(|name| name != &path);
+                if self.board_file == path {
+                    self.board_file = "Boards/board.excalidraw".into();
+                    self.board_cards.clear();
+                    self.board_selected = None;
+                    self.board_open = false;
+                    let _ = self.prefs.set("board_file", &self.board_file);
+                }
                 let inside = |candidate: &str| {
                     candidate == path || candidate.starts_with(&format!("{path}/"))
                 };
@@ -6977,8 +7005,7 @@ mod tests {
         s.new_board_file();
         assert_eq!(s.board_file, "Board.excalidraw");
         assert!(s.board_cards.is_empty());
-        std::fs::create_dir_all(dir.join("Boards")).unwrap();
-        std::fs::write(dir.join("Boards/Board.excalidraw"), "{}").unwrap();
+        std::fs::write(dir.join("Board.excalidraw"), "{}").unwrap();
         s.new_board_file();
         assert_eq!(s.board_file, "Board 2.excalidraw");
         let _ = std::fs::remove_dir_all(&dir);

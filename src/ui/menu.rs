@@ -23,6 +23,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         MenuTarget::Actions => 150.0,
         MenuTarget::Selection(_) => 170.0,
         MenuTarget::Tag(_) => 120.0,
+        MenuTarget::Board(_) => 90.0,
         MenuTarget::Editor => 180.0,
     };
     let x = menu.x.clamp(8.0, (view_w - width - 8.0).max(8.0));
@@ -242,6 +243,18 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
             panel = panel.child(separator(p, &mut separator_index));
             panel = panel.child(color_label(p, t));
             panel = panel.child(color_row(s, p, dark, path));
+        }
+        MenuTarget::Board(path) => {
+            panel = panel.child(heading(p, note_name(path)));
+            let file = path.clone();
+            panel = panel.child(item(
+                "ctx-board-delete",
+                &icons::TRASH,
+                t.delete,
+                p,
+                false,
+                move |s, _| s.delete_board_file(&file),
+            ));
         }
         MenuTarget::Tag(tag) => {
             panel = panel.child(heading(p, &format!("#{tag}")));

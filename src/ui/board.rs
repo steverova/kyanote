@@ -317,7 +317,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         )
         .child(text(t.board_hint).font(type_::section()).color(p.faint))
         .child(
-            text(format!("Boards/{}", s.board_file))
+            text(s.board_file.clone())
                 .key("board-file")
                 .font(type_::section())
                 .color(p.faint.alpha(0.8))
@@ -733,8 +733,11 @@ fn element(s: &State, p: &Palette, dark: bool, index: usize, card: &BoardCard) -
         }
         _ => {}
     }
-    if editing {
-        let text_edit = &s.board_text_edit.as_ref().expect("edited board text").1;
+    if let Some((_, text_edit)) = s
+        .board_text_edit
+        .as_ref()
+        .filter(|(edit_index, _)| *edit_index == index)
+    {
         let field = text_input(
             text_edit,
             TextStyle::new(card.text_size, 400.0)
@@ -751,7 +754,6 @@ fn element(s: &State, p: &Palette, dark: bool, index: usize, card: &BoardCard) -
         .align(text_align(card.align))
         .caret(p.accent, p.accent.alpha(0.24))
         .on_edit(|s: &mut State| &mut s.board_text_edit.as_mut().expect("edited board text").1)
-        .on_focus_lost(|s: &mut State, _: &mut Tx| s.commit_board_text())
         .on_key_preview(|s: &mut State, ev: &KeyEvent, _: &mut Tx| {
             if ev.key == Key::Escape {
                 s.commit_board_text();

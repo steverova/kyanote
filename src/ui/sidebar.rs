@@ -438,6 +438,16 @@ fn boards_section(s: &State, p: &Palette, t: &crate::i18n::Strings) -> El {
                 .fill(if selected { p.accent_soft } else { p.sidebar })
                 .hover(p.hover)
                 .on_press(move |s: &mut State| s.open_board_file(&file))
+                .on_secondary_press({
+                    let file = name.clone();
+                    move |s: &mut State, press, _| {
+                        s.open_menu(
+                            press.x,
+                            press.y,
+                            crate::state::MenuTarget::Board(file.clone()),
+                        );
+                    }
+                })
                 .child(icon(&icons::BOARD, 13.0).color(if selected { p.accent } else { p.faint }))
                 .child(
                     text(name.clone())
