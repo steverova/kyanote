@@ -1044,6 +1044,39 @@ fn e2e_history_restores_a_previous_version() {
 }
 
 #[test]
+fn e2e_board_files_appear_in_the_sidebar() {
+    let mut app = E2e::new(
+        "board-sidebar",
+        &[
+            ("Nota.md", "# Nota\n"),
+            (
+                "Boards/board.excalidraw",
+                "{\"type\":\"excalidraw\",\"version\":2,\"elements\":[],\"appState\":{},\"files\":{}}",
+            ),
+        ],
+    );
+    assert!(
+        app.state()
+            .board_files
+            .iter()
+            .any(|name| name == "board.excalidraw"),
+        "the vault lists board files"
+    );
+    app.refresh();
+    assert!(app.rt().find("boards-section").is_some());
+    app.click("board-row-board.excalidraw");
+    assert!(app.state().board_open);
+    assert_eq!(app.state().board_file, "board.excalidraw");
+    app.click("new-board-sidebar");
+    assert_eq!(app.state().board_file, "Board.excalidraw");
+    assert!(
+        app.wait(|s| s.board_files.iter().any(|name| name == "Board.excalidraw")),
+        "the new board joins the sidebar list: {:?}",
+        app.state().board_files
+    );
+}
+
+#[test]
 fn e2e_note_link_modal_inserts_a_wikilink() {
     let mut app = E2e::new("note-link", &[("A.md", "# A\n\n"), ("B.md", "# B\n")]);
     app.open_note("A.md");

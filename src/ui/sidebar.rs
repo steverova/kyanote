@@ -259,7 +259,13 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         tree = tree.child(empty);
     }
     let content = match s.sidebar_view {
-        SidebarView::Files => tree,
+        SidebarView::Files => col()
+            .key("files-pane")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .child(boards_section(s, p, t))
+            .child(tree),
         SidebarView::Bookmarks => notes_view(s, p, t, true),
         SidebarView::Recent => notes_view(s, p, t, false),
         SidebarView::Tags => tags_view(s, p, t),
@@ -374,6 +380,75 @@ fn views_bar(s: &State, p: &Palette, t: &crate::i18n::Strings) -> El {
             p,
             |s: &mut State, _| s.set_sidebar_view(SidebarView::Recent),
         ))
+}
+
+fn boards_section(s: &State, p: &Palette, t: &crate::i18n::Strings) -> El {
+    let mut section = col()
+        .key("boards-section")
+        .w_full()
+        .gap(1.0)
+        .px(6.0)
+        .pt(4.0)
+        .pb(2.0);
+    section = section.child(
+        row()
+            .key("boards-head")
+            .w_full()
+            .h(24.0)
+            .px(6.0)
+            .center_y()
+            .gap(6.0)
+            .child(icon(&icons::BOARD, 13.0).color(p.accent))
+            .child(
+                text(t.boards)
+                    .font(type_::section())
+                    .color(p.accent)
+                    .grow(1.0),
+            )
+            .child(
+                row()
+                    .key("new-board-sidebar")
+                    .role("button")
+                    .focusable(true)
+                    .label(t.new_board)
+                    .size(22.0, 22.0)
+                    .center()
+                    .radius(5.0)
+                    .hover(p.hover)
+                    .on_press(|s: &mut State| s.new_board_file())
+                    .micro_press()
+                    .child(icon(&icons::PLUS, 13.0).color(p.faint)),
+            ),
+    );
+    for name in &s.board_files {
+        let selected = s.board_open && s.board_file == *name;
+        let file = name.clone();
+        section = section.child(
+            row()
+                .key(format!("board-row-{name}"))
+                .role("button")
+                .focusable(true)
+                .label(name.clone())
+                .w_full()
+                .h(26.0)
+                .px(6.0)
+                .gap(6.0)
+                .center_y()
+                .radius(5.0)
+                .fill(if selected { p.accent_soft } else { p.sidebar })
+                .hover(p.hover)
+                .on_press(move |s: &mut State| s.open_board_file(&file))
+                .child(icon(&icons::BOARD, 13.0).color(if selected { p.accent } else { p.faint }))
+                .child(
+                    text(name.clone())
+                        .font(type_::label())
+                        .color(if selected { p.text } else { p.muted })
+                        .truncate()
+                        .grow(1.0),
+                ),
+        );
+    }
+    section
 }
 
 fn tags_view(s: &State, p: &Palette, t: &crate::i18n::Strings) -> El {

@@ -477,6 +477,7 @@ pub struct State {
     pub board_enabled: bool,
     pub board_open: bool,
     pub board_file: String,
+    pub board_files: Vec<String>,
     pub board_cards: Vec<BoardCard>,
     pub board_next_id: u64,
     pub board_drag: Vec<(usize, f32, f32)>,
@@ -712,6 +713,7 @@ pub fn init() -> State {
         board_enabled,
         board_open: false,
         board_file,
+        board_files: Vec::new(),
         board_next_id: 3,
         board_cards: vec![
             BoardCard {
@@ -1592,6 +1594,10 @@ impl State {
             index += 1;
         };
         self.board_file = name;
+        if !self.board_files.contains(&self.board_file) {
+            self.board_files.push(self.board_file.clone());
+            self.board_files.sort_by_key(|name| name.to_lowercase());
+        }
         let _ = self.prefs.set("board_file", &self.board_file);
         self.new_board();
         self.board_save();
@@ -1639,6 +1645,15 @@ impl State {
         }
     }
 
+    pub fn open_board_file(&mut self, name: &str) {
+        if name == self.board_file && self.board_open {
+            return;
+        }
+        self.board_file = name.to_string();
+        let _ = self.prefs.set("board_file", &self.board_file);
+        self.open_board();
+    }
+
     pub fn close_board(&mut self) {
         if self.board_text_edit.is_some() {
             self.commit_board_text();
@@ -1661,6 +1676,10 @@ impl State {
     pub fn board_save(&mut self) {
         if self.demo {
             return;
+        }
+        if !self.board_files.contains(&self.board_file) {
+            self.board_files.push(self.board_file.clone());
+            self.board_files.sort_by_key(|name| name.to_lowercase());
         }
         self.board_update_bindings();
         let Some(path) = self.board_path() else {
@@ -5232,7 +5251,11 @@ hr{{border-color:#ccc}}\
 
     fn apply(&mut self, event: Event, tx: &mut Tx) {
         match event {
-            Event::Vault { root, notes } => {
+            Event::Vault {
+                root,
+                notes,
+                boards,
+            } => {
                 let switched = self.root.as_deref() != Some(root.as_path());
                 if switched {
                     self.tabs.clear();
@@ -5249,6 +5272,12 @@ hr{{border-color:#ccc}}\
                 self.root = Some(root.clone());
                 self.load_vault_view();
                 self.notes = notes;
+                let mut boards = boards;
+                if !boards.contains(&self.board_file) {
+                    boards.push(self.board_file.clone());
+                    boards.sort_by_key(|name| name.to_lowercase());
+                }
+                self.board_files = boards;
                 let paths: HashSet<String> = self.notes.iter().map(|n| n.path.clone()).collect();
                 let active_path = self.tabs.get(self.active_tab).cloned();
                 self.tabs.retain(|path| paths.contains(path));

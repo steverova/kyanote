@@ -236,6 +236,7 @@ pub enum Event {
     Vault {
         root: PathBuf,
         notes: Vec<NoteMeta>,
+        boards: Vec<String>,
     },
     Opened {
         path: String,
@@ -427,6 +428,7 @@ fn run(rx: Receiver<Command>, cmd_tx: Sender<Command>, events: Sender<Event>, wa
                                 Event::Vault {
                                     root: root.clone(),
                                     notes: scan(root),
+                                    boards: scan_boards(root),
                                 },
                             );
                             last_external = Instant::now();
@@ -485,6 +487,7 @@ fn handle(
                 Event::Vault {
                     root: path.clone(),
                     notes: scan(&path),
+                    boards: scan_boards(&path),
                 },
             );
         }
@@ -499,6 +502,7 @@ fn handle(
                     Event::Vault {
                         root: root.clone(),
                         notes: scan(root),
+                        boards: scan_boards(root),
                     },
                 );
             }
@@ -746,6 +750,7 @@ fn handle(
                             Event::Vault {
                                 root: root.clone(),
                                 notes: scan(root),
+                                boards: scan_boards(root),
                             },
                         );
                     }
@@ -1494,6 +1499,27 @@ fn unique_path(root: &Path, rel: &str) -> String {
         n += 1;
     }
     candidate
+}
+
+fn scan_boards(root: &Path) -> Vec<String> {
+    let dir = root.join("Boards");
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut boards: Vec<String> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let kind = entry.file_type().ok()?;
+            if !kind.is_file() {
+                return None;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let lower = name.to_lowercase();
+            (lower.ends_with(".excalidraw") || lower.ends_with(".json")).then_some(name)
+        })
+        .collect();
+    boards.sort_by_key(|name| name.to_lowercase());
+    boards
 }
 
 fn scan(root: &Path) -> Vec<NoteMeta> {

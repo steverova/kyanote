@@ -1,6 +1,6 @@
 # Kyanote completion loop
 
-> **Release policy:** v0.6.4 is published. Bump, push, tag and release only when the user asks.
+> **Release policy:** v0.6.5 is published. Bump, push, tag and release only when the user asks.
 > Work locally and keep this checklist current.
 
 ## P0 — Editor core
@@ -132,5 +132,6 @@
 - [x] Board saved as `Boards/board.excalidraw`; legacy `board.json` migrates on open.
 - [x] Board file now uses the Excalidraw JSON envelope; PNG export is native `resvg`.
 - [x] New board button creates `Boards/Board.excalidraw` and remembers the last board file.
+- [x] Sidebar **Boards** section lists board files and opens them.
 - [x] Rune updated to commit `45e2375`.
-- [x] 148 tests passing; `fmt` and `clippy` clean.
+- [x] 149 tests passing; `fmt` and `clippy` clean.
