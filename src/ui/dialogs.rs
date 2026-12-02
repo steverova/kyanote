@@ -70,6 +70,134 @@ pub fn rename(s: &State, p: &Palette) -> El {
     layer("rename-layer", panel)
 }
 
+pub fn folder_rename(s: &State, p: &Palette) -> El {
+    let Some(dialog) = &s.rename_folder else {
+        return el();
+    };
+    let t = s.t();
+    let field = text_input(
+        &dialog.value,
+        type_::scaled(TextStyle::new(15.0, 400.0).lh(21.0)),
+    )
+    .key("folder-rename-input")
+    .autofocus()
+    .single_line()
+    .w_full()
+    .label(t.rename)
+    .color(p.text)
+    .caret(p.accent, p.accent.alpha(0.24))
+    .on_edit(|s: &mut State| &mut s.rename_folder.as_mut().expect("folder rename open").value)
+    .on_submit(|s: &mut State, _: &mut Tx| s.submit_folder_rename());
+
+    let panel = col()
+        .key("folder-rename-dialog")
+        .w(440.0)
+        .gap(10.0)
+        .padding(18.0)
+        .radius(12.0)
+        .fill(p.card)
+        .border(1.0, p.border)
+        .shadow(24.0, 50.0, rune::Color::BLACK.alpha(0.38))
+        .micro_dialog()
+        .child(text(t.rename).font(type_::title()).color(p.text))
+        .child(
+            text(dialog.from.clone())
+                .font(type_::section())
+                .color(p.faint)
+                .wrap(),
+        )
+        .child(el().py(2.0).child(field))
+        .child(
+            row()
+                .w_full()
+                .justify_end()
+                .gap(8.0)
+                .child(button(
+                    "folder-rename-cancel",
+                    t.cancel,
+                    p,
+                    ButtonKind::Secondary,
+                    |s: &mut State, _| {
+                        s.rename_folder = None;
+                    },
+                ))
+                .child(button(
+                    "folder-rename-submit",
+                    t.rename,
+                    p,
+                    ButtonKind::Primary,
+                    |s: &mut State, _| {
+                        s.submit_folder_rename();
+                    },
+                )),
+        );
+
+    layer("folder-rename-layer", panel)
+}
+
+pub fn note_info(s: &State, p: &Palette) -> El {
+    let Some(info) = &s.note_info else {
+        return el();
+    };
+    let t = s.t();
+    let mut panel = col()
+        .key("note-info-dialog")
+        .w(460.0)
+        .gap(8.0)
+        .padding(18.0)
+        .radius(12.0)
+        .fill(p.card)
+        .border(1.0, p.border)
+        .shadow(24.0, 50.0, rune::Color::BLACK.alpha(0.38))
+        .micro_dialog()
+        .child(text(t.note_info).font(type_::title()).color(p.text))
+        .child(text(info.title.clone()).font(type_::label()).color(p.muted))
+        .child(el().py(2.0).child(el().h(1.0).w_full().fill(p.border)))
+        .child(info_row(t.path, &info.path, p))
+        .child(info_row(t.words, &info.words.to_string(), p))
+        .child(info_row(t.size, &format_size(info.size), p))
+        .child(info_row(t.modified, &info.modified, p));
+    if !info.tags.is_empty() {
+        panel = panel.child(info_row(t.tags, &info.tags.join(", "), p));
+    }
+    if !info.aliases.is_empty() {
+        panel = panel.child(info_row(t.aliases, &info.aliases.join(", "), p));
+    }
+    panel = panel.child(row().w_full().justify_end().gap(8.0).child(button(
+        "note-info-close",
+        t.close,
+        p,
+        ButtonKind::Primary,
+        |s: &mut State, _| s.note_info = None,
+    )));
+    layer("note-info-layer", panel)
+}
+
+fn info_row(label: &str, value: &str, p: &Palette) -> El {
+    row()
+        .w_full()
+        .gap(10.0)
+        .center_y()
+        .child(text(label).font(type_::section()).color(p.faint).w(90.0))
+        .child(
+            text(value.to_string())
+                .font(type_::label())
+                .color(p.text)
+                .wrap()
+                .grow(1.0),
+        )
+}
+
+fn format_size(bytes: u64) -> String {
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    }
+}
+
 pub fn tag_rename(s: &State, p: &Palette) -> El {
     let Some(dialog) = &s.tag_rename else {
         return el();

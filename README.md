@@ -106,8 +106,12 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
   for a new note.
 - Create, delete, **rename, and move** notes. Renaming rewrites `[[wikilinks]]` across the vault
   so links do not break.
-- **Context menus** on notes, folders, and vaults: open in a new tab/window, rename, delete, copy
-  path, and reveal in the file manager.
+- **Context menus** on notes, folders, boards, tags, the sidebar and the vault: create nested
+  folders, open in a new tab/window, duplicate, rename (including folders), delete, copy the
+  absolute/relative path or `[[wikilink]]`, search inside a folder, export a note as MD/HTML/PDF,
+  show it in a local graph, view note info, and reveal/open it in the file manager. The sidebar
+  menu also offers search, the command palette, daily note, expand/collapse all, **Back up now**,
+  import files, a new window, and hiding the sidebar.
 - **File watcher:** external edits from another editor or Git refresh the tree and links. If the
   open note changes on disk, a banner offers **Reload** without leaving the editor.
 - **Trash:** deleting notes and folders moves them to a vault trash with **Restore** and **Empty
@@ -171,8 +175,10 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
   preview to copy it.
 - **Interactive task lists** in preview: ticking `- [ ]` updates the Markdown.
 - **Code blocks** with a language picker when inserting and a copy button in preview.
-- **Editor context menu** in Source and Hybrid: Cut, Copy, Paste and Select all. Preview
-  selections also offer Copy.
+- **Editor context menu** in Source and Hybrid: Cut, Copy, Paste, Select all, a Format group
+  (bold, italic, strike, heading, lists, quote, inline code), insert note link/link/image/table/
+  code block/rule, and JSON/properties/table editors. Preview selections also offer Copy, Search
+  selection in the vault, and Create note from selection.
 - **Properties/frontmatter:** a field panel and a YAML editor.
 - **JSON formatter** (`⌘⇧J` / `Ctrl+Shift+J`) for the note or the selection.
 - **Micro-animations** with Rune springs: hover states, sliding switches, menus, dialogs, and
@@ -210,9 +216,10 @@ renderer, native Mermaid diagrams, and a keyboard-first workflow inspired by Obs
   new shapes inherit. Freehand strokes and connectors stay unselected while their tool is active,
   so you can keep drawing; switch to Select to box and move one. Text cards support multiple lines
   and Sans/Mono/Serif families. Right-click a folder (or empty sidebar space) for **New board**;
-  board files appear in the normal file tree, and right-clicking one offers **Rename** and
-  **Delete**. The board is saved in `Boards/board.excalidraw` by default with the standard
-  Excalidraw envelope, and **Export PNG** is in the toolbar. Enable it in Settings.
+  board files appear in the normal file tree, and right-clicking one offers **Open**, **Rename**,
+  **Duplicate**, **Delete**, **Export PNG**, copy/reveal/open externally, and a new window. The
+  board is saved in `Boards/board.excalidraw` by default with the standard Excalidraw envelope.
+  Enable it in Settings.
 
 ### Appearance and platform
 
@@ -426,8 +433,8 @@ and inserts blank rows under soft wraps, keeping numbers aligned to source lines
 
 ## Status
 
-Kyanote is at **0.1.0**, the new base release. The editor, vault, search, graph, export, board, and
-Linux packaging are usable; the board is still marked experimental and evolves quickly.
+Kyanote is at **0.2.0**. The editor, vault, search, graph, export, board, and Linux packaging are
+usable; the board is still marked experimental and evolves quickly.
 
 The product plan, phases, and known trade-offs are in [`PLAN.md`](PLAN.md). Packaging details are
 in [`packaging/README.md`](packaging/README.md).

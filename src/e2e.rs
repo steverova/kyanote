@@ -18,6 +18,7 @@ struct E2e {
     rt: Option<Runtime<State>>,
     dir: PathBuf,
     out: Vec<PathBuf>,
+    clipboard: rune::clipboard::MemoryClipboard,
     _lock: std::sync::MutexGuard<'static, ()>,
 }
 
@@ -53,12 +54,15 @@ impl E2e {
         );
         rt.poll = Some(state::poll);
         rt.on_key = Some(state::on_key);
+        let clipboard = rune::clipboard::memory();
+        rt.use_clipboard(&clipboard);
         rt.frame(0.0);
 
         let mut app = E2e {
             rt: Some(rt),
             dir,
             out: Vec::new(),
+            clipboard,
             _lock: lock,
         };
         assert!(app.wait(|s| s.root.is_some()), "the vault opens");
@@ -1867,6 +1871,70 @@ fn e2e_sidebar_context_menu_creates_a_folder() {
 }
 
 #[test]
+fn e2e_new_folder_inside_a_folder_is_recursive() {
+    let mut app = E2e::new("nested-folders", &[("A.md", "# A\n")]);
+    app.open_note("A.md");
+
+    app.right_click_at(120.0, 500.0);
+    app.click("ctx-sidebar-new-folder");
+    app.frame();
+    app.type_text("Proyectos");
+    app.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    let outer = app.dir().join("Proyectos");
+    assert!(app.wait(|_| outer.is_dir()), "outer folder on disk");
+    assert!(
+        app.wait(|s| s
+            .rows
+            .iter()
+            .any(|row| row.path == "Proyectos" && row.is_dir)),
+        "the empty folder appears in the tree"
+    );
+
+    app.right_click("row-Proyectos");
+    assert!(matches!(
+        app.state().menu.as_ref().map(|menu| &menu.target),
+        Some(MenuTarget::Folder(path)) if path == "Proyectos"
+    ));
+    app.click("ctx-new-folder-here");
+    app.frame();
+    app.type_text("2026");
+    app.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    let inner = app.dir().join("Proyectos/2026");
+    assert!(app.wait(|_| inner.is_dir()), "nested folder on disk");
+    assert!(
+        app.wait(|s| s
+            .rows
+            .iter()
+            .any(|row| row.path == "Proyectos/2026" && row.is_dir && row.depth == 1)),
+        "the nested folder appears under its parent"
+    );
+}
+
+#[test]
+fn e2e_sidebar_menu_reveals_the_vault() {
+    let mut app = E2e::new("reveal-vault", &[("A.md", "# A\n")]);
+    app.open_note("A.md");
+    let root = app.dir().to_path_buf();
+
+    app.right_click_at(120.0, 500.0);
+    app.click("ctx-sidebar-reveal");
+
+    let requests = app.rt().take_path_requests();
+    assert!(
+        requests
+            .iter()
+            .any(|request| request.action == rune::PathAction::Reveal && request.path == root),
+        "reveal asks the file manager for the vault folder"
+    );
+}
+
+#[test]
 fn e2e_sidebar_views_and_vault_menu() {
     let mut app = E2e::new("views", &[("A.md", "# A\n"), ("B.md", "# B\n")]);
     app.open_note("A.md");
@@ -1963,6 +2031,343 @@ fn e2e_copy_code_feedback_appears() {
         app.rt().find("copy-feedback").is_some(),
         "the check feedback mounts"
     );
+}
+
+#[test]
+fn e2e_note_menu_copies_duplicates_and_shows_info() {
+    let mut app = E2e::new("note-menu-extras", &[("A.md", "# A\n\nHola mundo\n")]);
+    app.open_note("A.md");
+    app.refresh();
+
+    app.right_click("row-A.md");
+    app.click("ctx-new-folder");
+    app.frame();
+    app.type_text("Subcarpeta");
+    app.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    let sub = app.dir().join("Subcarpeta");
+    assert!(
+        app.wait(|_| sub.is_dir()),
+        "a new folder from a note lands in its parent folder"
+    );
+
+    app.right_click("row-A.md");
+    app.click("ctx-copy-wikilink");
+    app.frame();
+    assert_eq!(
+        app.clipboard.text().as_deref().map(String::as_str),
+        Some("[[A]]")
+    );
+
+    app.right_click("row-A.md");
+    app.click("ctx-duplicate");
+    assert!(
+        app.wait(|s| s.notes.iter().any(|note| note.path == "A 2.md")),
+        "the duplicate joins the tree"
+    );
+    assert!(app.dir().join("A 2.md").is_file());
+
+    app.right_click("row-A.md");
+    app.click("ctx-note-info");
+    app.frame();
+    let info = app.state().note_info.as_ref().expect("note info opens");
+    assert_eq!(info.path, "A.md");
+    assert!(info.words >= 3);
+    assert!(app.rt().find("note-info-dialog").is_some());
+    app.click("note-info-close");
+    assert!(app.state().note_info.is_none());
+
+    app.right_click("row-A.md");
+    app.click("ctx-note-graph");
+    assert!(app.state().graph_open);
+    assert_eq!(app.state().graph_focus.as_deref(), Some("A.md"));
+    assert!(
+        app.state()
+            .graph_nodes()
+            .iter()
+            .any(|note| note.path == "A.md"),
+        "the local graph focuses the clicked note"
+    );
+}
+
+#[test]
+fn e2e_note_menu_exports_the_clicked_note_even_when_another_is_open() {
+    let mut app = E2e::new(
+        "export-other",
+        &[("A.md", "# A\n"), ("B.md", "# B\n\nContenido de B.\n")],
+    );
+    app.open_note("A.md");
+    app.refresh();
+    let out = app.out_dir("export-other");
+    let md = out.join("B.md");
+    let _ = fs::remove_file(&md);
+
+    app.right_click("row-B.md");
+    app.click("ctx-export-note-md");
+    app.frame();
+    let name = {
+        let (kind, options) = app.rt().file_dialog().expect("Markdown save dialog");
+        assert_eq!(kind, rune::FileDialogKind::Save);
+        options.file_name.clone().unwrap()
+    };
+    assert_eq!(name, "B.md");
+    app.rt().resolve_file_dialog(Some(md.clone())).unwrap();
+    assert!(app.wait(|_| md.exists()));
+    assert_eq!(
+        fs::read_to_string(&md).unwrap(),
+        "# B\n\nContenido de B.\n",
+        "the export uses the clicked note, not the open one"
+    );
+}
+
+#[test]
+fn e2e_folder_menu_renames_rewrites_links_and_searches_inside() {
+    let mut app = E2e::new(
+        "folder-menu-extras",
+        &[
+            ("Carpeta/Uno.md", "# Uno\n\nhola dentro\n"),
+            ("Otra.md", "# Otra\n\nhola fuera\n\n[[Carpeta/Uno]]\n"),
+        ],
+    );
+    app.state_mut().expanded.insert("Carpeta".into());
+    app.refresh();
+    app.open_note("Carpeta/Uno.md");
+    app.refresh();
+
+    app.right_click("row-Carpeta");
+    app.click("ctx-copy-relative");
+    app.frame();
+    assert_eq!(
+        app.clipboard.text().as_deref().map(String::as_str),
+        Some("Carpeta")
+    );
+
+    app.right_click("row-Carpeta");
+    app.click("ctx-folder-open");
+    let root = app.dir().join("Carpeta");
+    assert!(
+        app.rt()
+            .take_path_requests()
+            .iter()
+            .any(|request| { request.action == rune::PathAction::Open && request.path == root })
+    );
+
+    app.right_click("row-Carpeta");
+    app.click("ctx-folder-rename");
+    app.frame();
+    app.type_text("Proyectos");
+    app.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods::default(),
+    });
+    assert!(
+        app.wait(|s| s.notes.iter().any(|note| note.path == "Proyectos/Uno.md")),
+        "the renamed folder reaches the tree"
+    );
+    assert!(app.dir().join("Proyectos/Uno.md").is_file());
+    assert!(!app.dir().join("Carpeta").exists());
+    assert_eq!(app.state().current.as_deref(), Some("Proyectos/Uno.md"));
+    let otra = app.dir().join("Otra.md");
+    assert!(
+        app.wait(|_| fs::read_to_string(&otra)
+            .is_ok_and(|text| text.contains("[[Proyectos/Uno]]"))),
+        "links into the renamed folder are rewritten"
+    );
+
+    app.right_click("row-Proyectos");
+    app.click("ctx-folder-search");
+    app.type_text("hola");
+    assert!(
+        app.wait(|s| s.search.as_ref().is_some_and(|search| {
+            search.scope.as_deref() == Some("Proyectos")
+                && search.hits.len() == 1
+                && search.hits[0].path == "Proyectos/Uno.md"
+        })),
+        "the scoped search ignores notes outside the folder"
+    );
+    assert!(app.rt().find("search-scope").is_some());
+}
+
+#[test]
+fn e2e_sidebar_expands_collapses_backs_up_and_imports() {
+    let mut app = E2e::new(
+        "sidebar-extras",
+        &[("A.md", "# A\n"), ("Carpeta/Uno.md", "# Uno\n")],
+    );
+    app.open_note("A.md");
+    app.refresh();
+
+    app.right_click_at(120.0, 500.0);
+    app.click("ctx-sidebar-expand-all");
+    assert!(app.state().expanded.contains("Carpeta"));
+    app.right_click_at(120.0, 500.0);
+    app.click("ctx-sidebar-collapse-all");
+    assert!(app.state().expanded.is_empty());
+
+    let backups = app.dir().join(".kyanote/backups");
+    let _ = fs::remove_dir_all(&backups);
+    app.right_click_at(120.0, 500.0);
+    app.click("ctx-sidebar-backup");
+    assert!(
+        app.wait(|_| backups.is_dir()),
+        "back up now reaches the worker"
+    );
+
+    let source = app.out_dir("import-source").join("Importado.md");
+    fs::write(&source, "# Importado\n").unwrap();
+    app.right_click_at(120.0, 500.0);
+    app.click("ctx-sidebar-import");
+    app.frame();
+    assert!(app.rt().file_dialog().is_some(), "the import picker opens");
+    app.rt()
+        .resolve_file_dialog_files(Some(vec![source.clone()]))
+        .unwrap();
+    let imported = app.dir().join("Importado.md");
+    assert!(
+        app.wait(|_| imported.is_file()),
+        "the selected file is copied into the vault"
+    );
+
+    app.right_click_at(120.0, 500.0);
+    assert!(app.rt().find("ctx-sidebar-new-window").is_some());
+    app.click("ctx-sidebar-hide");
+    assert!(!app.state().show_sidebar);
+}
+
+#[test]
+fn e2e_board_menu_copies_duplicates_exports_and_reveals() {
+    let mut app = E2e::new(
+        "board-menu-extras",
+        &[
+            ("Nota.md", "# Nota\n"),
+            (
+                "Boards/board.excalidraw",
+                "{\"type\":\"excalidraw\",\"version\":2,\"elements\":[],\"appState\":{},\"files\":{}}",
+            ),
+        ],
+    );
+    app.refresh();
+    let board = "Boards/board.excalidraw";
+    let row = app.rt().find(&format!("row-{board}")).expect("board row");
+    app.right_click_at(row.0, row.1);
+    for key in [
+        "ctx-board-open",
+        "ctx-board-duplicate",
+        "ctx-board-png",
+        "ctx-board-copy",
+        "ctx-board-reveal",
+        "ctx-board-external",
+        "ctx-board-new-window",
+    ] {
+        assert!(app.rt().find(key).is_some(), "{key} is in the board menu");
+    }
+    app.click("ctx-board-copy");
+    app.frame();
+    assert_eq!(
+        app.clipboard.text().as_deref().map(String::as_str),
+        Some(app.dir().join(board).to_string_lossy().as_ref())
+    );
+
+    let row = app.rt().find(&format!("row-{board}")).expect("board row");
+    app.right_click_at(row.0, row.1);
+    app.click("ctx-board-duplicate");
+    let copy = app.dir().join("Boards/board 2.excalidraw");
+    assert!(
+        app.wait(|_| copy.is_file()),
+        "the duplicate board is written"
+    );
+
+    let out = app.out_dir("board-export");
+    let png = out.join("board.png");
+    let row = app.rt().find(&format!("row-{board}")).expect("board row");
+    app.right_click_at(row.0, row.1);
+    app.click("ctx-board-png");
+    app.frame();
+    assert!(app.rt().file_dialog().is_some(), "the PNG picker opens");
+    app.rt().resolve_file_dialog(Some(png.clone())).unwrap();
+    assert!(app.wait(|_| png.is_file() && fs::metadata(&png).is_ok_and(|m| m.len() > 50)));
+
+    let row = app.rt().find(&format!("row-{board}")).expect("board row");
+    app.right_click_at(row.0, row.1);
+    app.click("ctx-board-reveal");
+    let full = app.dir().join(board);
+    assert!(
+        app.rt()
+            .take_path_requests()
+            .iter()
+            .any(|request| { request.action == rune::PathAction::Reveal && request.path == full })
+    );
+}
+
+#[test]
+fn e2e_selection_menu_searches_and_creates_a_note() {
+    let mut app = E2e::new("selection-menu", &[("A.md", "# A\n")]);
+    app.open_note("A.md");
+
+    app.rt().update(|s, _| {
+        s.open_menu(260.0, 260.0, MenuTarget::Selection("texto buscable".into()));
+    });
+    app.frame();
+    app.click("ctx-search-selection");
+    assert!(
+        app.state()
+            .search
+            .as_ref()
+            .is_some_and(|search| search.query.text == "texto buscable")
+    );
+
+    app.state_mut().search = None;
+    app.rt().update(|s, _| {
+        s.open_menu(260.0, 260.0, MenuTarget::Selection("Linea nueva".into()));
+    });
+    app.frame();
+    app.click("ctx-note-from-selection");
+    let created = app.dir().join("Linea nueva.md");
+    assert!(
+        app.wait(|_| created.is_file()),
+        "the selection becomes a new note"
+    );
+    assert!(fs::read_to_string(&created).is_ok_and(|text| text.contains("Linea nueva")));
+}
+
+#[test]
+fn e2e_editor_menu_formats_and_inserts_blocks() {
+    let mut app = E2e::new("editor-menu-extras", &[("Nota.md", "# Hola\n\nCuerpo\n")]);
+    app.open_note("Nota.md");
+    app.source_mode();
+    app.state_mut().editor.set_selection(2, 6);
+
+    app.right_click("editor");
+    for key in [
+        "ctx-format-bold",
+        "ctx-format-h1",
+        "ctx-insert-note-link",
+        "ctx-insert-table",
+        "ctx-insert-code",
+        "ctx-format-json",
+        "ctx-edit-properties",
+        "ctx-edit-table",
+    ] {
+        assert!(app.rt().find(key).is_some(), "{key} is in the editor menu");
+    }
+    app.click("ctx-format-bold");
+    assert!(
+        app.state().editor.text.contains("**Hola**"),
+        "the format action edits the selection"
+    );
+
+    app.right_click("editor");
+    app.click("ctx-insert-table");
+    assert!(
+        app.state().editor.text.contains('|'),
+        "the table insert edits the note"
+    );
+
+    app.right_click("editor");
+    app.click("ctx-insert-note-link");
+    assert!(app.state().note_link_dialog.is_some());
 }
 
 #[test]

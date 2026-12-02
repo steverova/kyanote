@@ -4,6 +4,7 @@ use crate::ui::type_;
 use rune::{El, Icon, Tx, col, el, icon, row, text};
 
 use super::open_folder;
+use crate::format::Format;
 use crate::icons;
 use crate::motion::MicroMotion;
 use crate::state::{MenuTarget, State};
@@ -15,17 +16,18 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
     let target = menu.target.clone();
     let (view_w, view_h) = s.viewport.get();
     let width = 248.0;
-    let height = match target {
-        MenuTarget::Note(_) => 480.0,
-        MenuTarget::Folder(_) => 250.0,
-        MenuTarget::Vault => 220.0,
-        MenuTarget::Sidebar => 190.0,
+    let height: f32 = match target {
+        MenuTarget::Note(_) => 640.0,
+        MenuTarget::Folder(_) => 360.0,
+        MenuTarget::Vault => 300.0,
+        MenuTarget::Sidebar => 520.0,
         MenuTarget::Actions => 150.0,
         MenuTarget::Selection(_) => 170.0,
-        MenuTarget::Tag(_) => 120.0,
-        MenuTarget::Board(_) => 120.0,
-        MenuTarget::Editor => 180.0,
+        MenuTarget::Tag(_) => 150.0,
+        MenuTarget::Board(_) => 320.0,
+        MenuTarget::Editor => 600.0,
     };
+    let height = height.min((view_h - 16.0).max(200.0));
     let x = menu.x.clamp(8.0, (view_w - width - 8.0).max(8.0));
     let y = menu.y.clamp(8.0, (view_h - height - 8.0).max(8.0));
 
@@ -39,6 +41,10 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
         .fill(p.card)
         .border(1.0, p.border)
         .shadow(22.0, 45.0, rune::Color::BLACK.alpha(0.38))
+        .max_h((view_h - 16.0).max(200.0))
+        .scroll(rune::ScrollSpec {
+            stick_bottom: false,
+        })
         .micro_popover();
 
     match &target {
@@ -77,28 +83,67 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                     s.open_in_new_window(&pth);
                 },
             ));
+            let pth = path.clone();
+            panel = panel.child(item(
+                "ctx-duplicate",
+                &icons::COPY,
+                t.duplicate,
+                p,
+                false,
+                move |s, _| {
+                    s.duplicate_note(&pth);
+                },
+            ));
+            let pth = path.clone();
+            panel = panel.child(item(
+                "ctx-note-info",
+                &icons::INFO,
+                t.note_info,
+                p,
+                false,
+                move |s, _| {
+                    s.open_note_info(&pth);
+                },
+            ));
+            let pth = path.clone();
+            panel = panel.child(item(
+                "ctx-note-graph",
+                &icons::GRAPH,
+                t.graph_local,
+                p,
+                false,
+                move |s, _| {
+                    s.open_note_graph(&pth);
+                },
+            ));
             if let Some(index) = s.tabs.iter().position(|tab| tab == path) {
                 panel = panel.child(separator(p, &mut separator_index));
-                if index > 0 {
-                    panel = panel.child(item(
+                panel = panel.child(
+                    item(
                         "ctx-tab-left",
                         &icons::ARROW_LEFT,
                         t.move_tab_left,
                         p,
                         false,
-                        move |s, _| s.move_tab(index, index - 1),
-                    ));
-                }
-                if index + 1 < s.tabs.len() {
-                    panel = panel.child(item(
+                        move |s, _| {
+                            if index > 0 {
+                                s.move_tab(index, index - 1);
+                            }
+                        },
+                    )
+                    .disabled(index == 0),
+                );
+                panel = panel.child(
+                    item(
                         "ctx-tab-right",
                         &icons::ARROW_RIGHT,
                         t.move_tab_right,
                         p,
                         false,
                         move |s, _| s.move_tab(index, index + 1),
-                    ));
-                }
+                    )
+                    .disabled(index + 1 >= s.tabs.len()),
+                );
                 panel = panel.child(item(
                     "ctx-tab-close",
                     &icons::CLOSE,
@@ -108,7 +153,10 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                     move |s, tx| s.close_tab(index, tx),
                 ));
             }
-            let pth = path.clone();
+            let folder = path
+                .rsplit_once('/')
+                .map(|(dir, _)| dir.to_string())
+                .unwrap_or_default();
             panel = panel.child(item(
                 "ctx-new-folder",
                 &icons::FOLDER_PLUS,
@@ -116,7 +164,7 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                 p,
                 false,
                 move |s, _| {
-                    s.start_new_folder(&pth);
+                    s.start_new_folder(&folder);
                 },
             ));
             let pinned = s.is_pinned(path);
@@ -157,6 +205,17 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
             panel = panel.child(separator(p, &mut separator_index));
             let pth = path.clone();
             panel = panel.child(item(
+                "ctx-copy-wikilink",
+                &icons::LINK,
+                t.copy_wikilink,
+                p,
+                false,
+                move |s, tx| {
+                    s.copy_wikilink(&pth, tx);
+                },
+            ));
+            let pth = path.clone();
+            panel = panel.child(item(
                 "ctx-copy",
                 &icons::COPY,
                 t.copy_path,
@@ -177,6 +236,45 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                     s.reveal_path(&pth, tx);
                 },
             ));
+            let pth = path.clone();
+            panel = panel.child(item(
+                "ctx-open-external",
+                &icons::FOLDER_OPEN,
+                t.open_external,
+                p,
+                false,
+                move |s, tx| {
+                    s.open_path_external(&pth, tx);
+                },
+            ));
+            panel = panel.child(separator(p, &mut separator_index));
+            let pth = path.clone();
+            panel = panel.child(item(
+                "ctx-export-note-md",
+                &icons::FILE_TEXT,
+                t.export_md,
+                p,
+                false,
+                move |s, tx| s.export_markdown_note(&pth, tx),
+            ));
+            let pth = path.clone();
+            panel = panel.child(item(
+                "ctx-export-note-html",
+                &icons::FILE_CODE,
+                t.export_html,
+                p,
+                false,
+                move |s, tx| s.export_html_note(&pth, tx),
+            ));
+            let pth = path.clone();
+            panel = panel.child(item(
+                "ctx-export-note-pdf",
+                &icons::FILE_DOWN,
+                t.export_pdf,
+                p,
+                false,
+                move |s, tx| s.export_pdf_note(&pth, tx),
+            ));
             panel = panel.child(separator(p, &mut separator_index));
             panel = panel.child(color_label(p, t));
             panel = panel.child(color_row(s, p, dark, path));
@@ -194,6 +292,17 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                     s.new_note_in(&pth);
                 },
             ));
+            let pth = path.clone();
+            panel = panel.child(item(
+                "ctx-new-folder-here",
+                &icons::FOLDER_PLUS,
+                t.new_folder,
+                p,
+                false,
+                move |s, _| {
+                    s.start_new_folder(&pth);
+                },
+            ));
             if s.board_enabled {
                 let pth = path.clone();
                 panel = panel.child(item(
@@ -205,6 +314,28 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                     move |s, _| s.new_board_in(&pth),
                 ));
             }
+            let pth = path.clone();
+            panel = panel.child(item(
+                "ctx-folder-rename",
+                &icons::PENCIL,
+                t.rename,
+                p,
+                false,
+                move |s, _| {
+                    s.start_folder_rename(&pth);
+                },
+            ));
+            let pth = path.clone();
+            panel = panel.child(item(
+                "ctx-folder-search",
+                &icons::SEARCH,
+                t.search_in_folder,
+                p,
+                false,
+                move |s, _| {
+                    s.search_in_folder(&pth);
+                },
+            ));
             let pinned = s.is_pinned(path);
             let pth = path.clone();
             panel = panel.child(item(
@@ -231,6 +362,17 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
             panel = panel.child(separator(p, &mut separator_index));
             let pth = path.clone();
             panel = panel.child(item(
+                "ctx-copy-relative",
+                &icons::LINK,
+                t.copy_relative_path,
+                p,
+                false,
+                move |s, tx| {
+                    s.copy_relative_path(&pth, tx);
+                },
+            ));
+            let pth = path.clone();
+            panel = panel.child(item(
                 "ctx-copy",
                 &icons::COPY,
                 t.copy_path,
@@ -251,12 +393,32 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                     s.reveal_path(&pth, tx);
                 },
             ));
+            let pth = path.clone();
+            panel = panel.child(item(
+                "ctx-folder-open",
+                &icons::FOLDER_OPEN,
+                t.open_in_explorer,
+                p,
+                false,
+                move |s, tx| {
+                    s.open_path_external(&pth, tx);
+                },
+            ));
             panel = panel.child(separator(p, &mut separator_index));
             panel = panel.child(color_label(p, t));
             panel = panel.child(color_row(s, p, dark, path));
         }
         MenuTarget::Board(path) => {
             panel = panel.child(heading(p, note_name(path)));
+            let file = path.clone();
+            panel = panel.child(item(
+                "ctx-board-open",
+                &icons::BOARD,
+                t.edit,
+                p,
+                false,
+                move |s, _| s.open_board_file(&file),
+            ));
             let file = path.clone();
             panel = panel.child(item(
                 "ctx-board-rename",
@@ -268,11 +430,67 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
             ));
             let file = path.clone();
             panel = panel.child(item(
+                "ctx-board-duplicate",
+                &icons::COPY,
+                t.duplicate_board,
+                p,
+                false,
+                move |s, _| s.duplicate_board(&file),
+            ));
+            let file = path.clone();
+            panel = panel.child(item(
+                "ctx-board-png",
+                &icons::FILE_DOWN,
+                t.export_png,
+                p,
+                false,
+                move |s, tx| s.export_board_png_file(&file, tx),
+            ));
+            panel = panel.child(separator(p, &mut separator_index));
+            let file = path.clone();
+            panel = panel.child(item(
+                "ctx-board-copy",
+                &icons::COPY,
+                t.copy_path,
+                p,
+                false,
+                move |s, tx| s.copy_path(&file, tx),
+            ));
+            let file = path.clone();
+            panel = panel.child(item(
+                "ctx-board-reveal",
+                &icons::EXTERNAL,
+                t.reveal,
+                p,
+                false,
+                move |s, tx| s.reveal_path(&file, tx),
+            ));
+            let file = path.clone();
+            panel = panel.child(item(
+                "ctx-board-external",
+                &icons::FOLDER_OPEN,
+                t.open_external,
+                p,
+                false,
+                move |s, tx| s.open_path_external(&file, tx),
+            ));
+            let file = path.clone();
+            panel = panel.child(item(
+                "ctx-board-new-window",
+                &icons::WINDOW,
+                t.new_window,
+                p,
+                false,
+                move |s, _| s.open_board_in_new_window(&file),
+            ));
+            panel = panel.child(separator(p, &mut separator_index));
+            let file = path.clone();
+            panel = panel.child(item(
                 "ctx-board-delete",
                 &icons::TRASH,
                 t.delete,
                 p,
-                false,
+                true,
                 move |s, _| s.delete_board_file(&file),
             ));
         }
@@ -298,6 +516,15 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                     s.menu = None;
                     s.search_tag(&selected);
                 },
+            ));
+            let selected = tag.clone();
+            panel = panel.child(item(
+                "ctx-tag-copy",
+                &icons::COPY,
+                t.copy_tag,
+                p,
+                false,
+                move |s, tx| s.copy_tag(&selected, tx),
             ));
         }
         MenuTarget::Editor => {
@@ -347,6 +574,160 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                     s.menu = None;
                 },
             ));
+            panel = panel.child(separator(p, &mut separator_index));
+            panel = panel.child(group_label(p, t.format));
+            for (key, glyph, label, format) in [
+                ("ctx-format-bold", &icons::BOLD, t.bold, Format::Bold),
+                (
+                    "ctx-format-italic",
+                    &icons::ITALIC,
+                    t.italic,
+                    Format::Italic,
+                ),
+                (
+                    "ctx-format-strike",
+                    &icons::STRIKE,
+                    t.strike,
+                    Format::Strike,
+                ),
+                (
+                    "ctx-format-h1",
+                    &icons::HEADING_1,
+                    t.heading1,
+                    Format::Heading1,
+                ),
+                (
+                    "ctx-format-bullet",
+                    &icons::BULLET_LIST,
+                    t.bullet_list,
+                    Format::BulletList,
+                ),
+                (
+                    "ctx-format-task",
+                    &icons::TASK_LIST,
+                    t.task_list,
+                    Format::TaskList,
+                ),
+                ("ctx-format-quote", &icons::QUOTE, t.quote, Format::Quote),
+                (
+                    "ctx-format-code",
+                    &icons::CODE,
+                    t.inline_code,
+                    Format::InlineCode,
+                ),
+                (
+                    "ctx-format-clear",
+                    &icons::ERASER,
+                    t.clear_format,
+                    Format::Clear,
+                ),
+            ] {
+                panel = panel.child(item(key, glyph, label, p, false, move |s, tx| {
+                    s.apply_format(format, tx);
+                    s.menu = None;
+                }));
+            }
+            panel = panel.child(separator(p, &mut separator_index));
+            panel = panel.child(item(
+                "ctx-insert-note-link",
+                &icons::LINK,
+                t.wikilink,
+                p,
+                false,
+                |s, _| {
+                    s.open_note_link_dialog();
+                    s.menu = None;
+                },
+            ));
+            panel = panel.child(item(
+                "ctx-insert-link",
+                &icons::LINK2,
+                t.link,
+                p,
+                false,
+                |s, _| {
+                    s.open_link_dialog();
+                    s.menu = None;
+                },
+            ));
+            panel = panel.child(item(
+                "ctx-insert-image",
+                &icons::IMAGE,
+                t.image,
+                p,
+                false,
+                |s, _| {
+                    s.open_image_dialog();
+                    s.menu = None;
+                },
+            ));
+            panel = panel.child(item(
+                "ctx-insert-table",
+                &icons::TABLE,
+                t.table,
+                p,
+                false,
+                |s, tx| {
+                    s.apply_format(Format::Table, tx);
+                    s.menu = None;
+                },
+            ));
+            panel = panel.child(item(
+                "ctx-insert-code",
+                &icons::CODE_BLOCK,
+                t.code_block,
+                p,
+                false,
+                |s, _| {
+                    s.open_code_dialog();
+                    s.menu = None;
+                },
+            ));
+            panel = panel.child(item(
+                "ctx-insert-rule",
+                &icons::RULE,
+                t.rule,
+                p,
+                false,
+                |s, tx| {
+                    s.apply_format(Format::Rule, tx);
+                    s.menu = None;
+                },
+            ));
+            panel = panel.child(separator(p, &mut separator_index));
+            panel = panel.child(item(
+                "ctx-format-json",
+                &icons::BRACES,
+                t.format_json,
+                p,
+                false,
+                |s, tx| {
+                    s.format_json(tx);
+                    s.menu = None;
+                },
+            ));
+            panel = panel.child(item(
+                "ctx-edit-properties",
+                &icons::FILE_TEXT,
+                t.edit_properties,
+                p,
+                false,
+                |s, _| {
+                    s.open_frontmatter_editor();
+                    s.menu = None;
+                },
+            ));
+            panel = panel.child(item(
+                "ctx-edit-table",
+                &icons::TABLE,
+                t.edit_table,
+                p,
+                false,
+                |s, tx| {
+                    s.edit_table_at_cursor(tx);
+                    s.menu = None;
+                },
+            ));
         }
         MenuTarget::Selection(text) => {
             panel = panel.child(heading(p, t.copy_selection));
@@ -360,6 +741,30 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                 move |s, tx| {
                     tx.copy(selected.clone());
                     s.menu = None;
+                },
+            ));
+            let selected = text.clone();
+            panel = panel.child(item(
+                "ctx-search-selection",
+                &icons::SEARCH,
+                t.search_selection,
+                p,
+                false,
+                move |s, _| {
+                    s.menu = None;
+                    s.search_for(&selected);
+                },
+            ));
+            let selected = text.clone();
+            panel = panel.child(item(
+                "ctx-note-from-selection",
+                &icons::FILE_PLUS,
+                t.create_note_from_selection,
+                p,
+                false,
+                move |s, _| {
+                    s.menu = None;
+                    s.create_note_from_selection(&selected);
                 },
             ));
         }
@@ -376,6 +781,30 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                 },
             ));
             panel = panel.child(item(
+                "ctx-new-folder",
+                &icons::FOLDER_PLUS,
+                t.new_folder,
+                p,
+                false,
+                |s, _| s.start_new_folder(""),
+            ));
+            panel = panel.child(item(
+                "ctx-vault-search",
+                &icons::SEARCH,
+                t.search_all,
+                p,
+                false,
+                |s, _| s.open_search(),
+            ));
+            panel = panel.child(item(
+                "ctx-vault-daily",
+                &icons::CALENDAR,
+                t.daily_note,
+                p,
+                false,
+                |s, tx| s.open_daily_note(tx),
+            ));
+            panel = panel.child(item(
                 "ctx-refresh",
                 &icons::REFRESH,
                 t.refresh,
@@ -384,6 +813,31 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                 |s, _| {
                     s.rescan();
                 },
+            ));
+            panel = panel.child(separator(p, &mut separator_index));
+            panel = panel.child(item(
+                "ctx-vault-expand-all",
+                &icons::CHEVRON_DOWN,
+                t.expand_all,
+                p,
+                false,
+                |s, _| s.expand_all(),
+            ));
+            panel = panel.child(item(
+                "ctx-vault-collapse-all",
+                &icons::CHEVRON_UP,
+                t.collapse_all,
+                p,
+                false,
+                |s, _| s.collapse_all(),
+            ));
+            panel = panel.child(item(
+                "ctx-vault-backup",
+                &icons::HISTORY,
+                t.backup_now,
+                p,
+                false,
+                |s, _| s.backup_now(),
             ));
             panel = panel.child(separator(p, &mut separator_index));
             panel = panel.child(item(
@@ -404,6 +858,16 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                 false,
                 |s, tx| {
                     s.reveal_path("", tx);
+                },
+            ));
+            panel = panel.child(item(
+                "ctx-vault-open-external",
+                &icons::FOLDER_OPEN,
+                t.open_in_explorer,
+                p,
+                false,
+                |s, tx| {
+                    s.open_path_external("", tx);
                 },
             ));
             panel = panel.child(separator(p, &mut separator_index));
@@ -448,6 +912,31 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
             }
             panel = panel.child(separator(p, &mut separator_index));
             panel = panel.child(item(
+                "ctx-sidebar-search",
+                &icons::SEARCH,
+                t.search_all,
+                p,
+                false,
+                |s, _| s.open_search(),
+            ));
+            panel = panel.child(item(
+                "ctx-sidebar-palette",
+                &icons::COMMAND,
+                t.commands,
+                p,
+                false,
+                |s, _| s.open_palette(),
+            ));
+            panel = panel.child(item(
+                "ctx-sidebar-daily",
+                &icons::CALENDAR,
+                t.daily_note,
+                p,
+                false,
+                |s, tx| s.open_daily_note(tx),
+            ));
+            panel = panel.child(separator(p, &mut separator_index));
+            panel = panel.child(item(
                 "ctx-sidebar-refresh",
                 &icons::REFRESH,
                 t.refresh,
@@ -456,12 +945,71 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                 |s, _| s.rescan(),
             ));
             panel = panel.child(item(
+                "ctx-sidebar-expand-all",
+                &icons::CHEVRON_DOWN,
+                t.expand_all,
+                p,
+                false,
+                |s, _| s.expand_all(),
+            ));
+            panel = panel.child(item(
+                "ctx-sidebar-collapse-all",
+                &icons::CHEVRON_UP,
+                t.collapse_all,
+                p,
+                false,
+                |s, _| s.collapse_all(),
+            ));
+            panel = panel.child(item(
+                "ctx-sidebar-backup",
+                &icons::HISTORY,
+                t.backup_now,
+                p,
+                false,
+                |s, _| s.backup_now(),
+            ));
+            panel = panel.child(item(
+                "ctx-sidebar-import",
+                &icons::FILE_PLUS,
+                t.import_files,
+                p,
+                false,
+                |s, tx| s.import_files_dialog(tx),
+            ));
+            panel = panel.child(separator(p, &mut separator_index));
+            panel = panel.child(item(
                 "ctx-sidebar-open",
                 &icons::FOLDER_OPEN,
                 t.open_another,
                 p,
                 false,
                 |s, tx| open_folder(tx, s.t().open_vault_title),
+            ));
+            panel = panel.child(item(
+                "ctx-sidebar-new-window",
+                &icons::WINDOW,
+                t.new_window,
+                p,
+                false,
+                |s, _| s.open_new_window(),
+            ));
+            panel = panel.child(item(
+                "ctx-sidebar-reveal",
+                &icons::EXTERNAL,
+                t.reveal,
+                p,
+                false,
+                |s, tx| {
+                    s.reveal_path("", tx);
+                },
+            ));
+            panel = panel.child(item(
+                "ctx-sidebar-hide",
+                &icons::PANEL_LEFT,
+                t.hide_sidebar,
+                p,
+                false,
+                |s, _| s.toggle_sidebar(),
             ));
             panel = panel.child(separator(p, &mut separator_index));
             panel = panel.child(item(
@@ -516,6 +1064,21 @@ pub fn view(s: &State, p: &Palette, dark: bool) -> El {
                 .on_background_press(|s: &mut State| s.menu = None),
         )
         .child(panel.pin(Some(x), Some(y), None, None))
+}
+
+fn group_label(p: &Palette, label: &str) -> El {
+    row()
+        .key(format!("ctx-group-{label}"))
+        .w_full()
+        .gap(7.0)
+        .px(8.0)
+        .pt(4.0)
+        .center_y()
+        .child(
+            text(label.to_string())
+                .font(type_::section())
+                .color(p.faint),
+        )
 }
 
 fn color_label(p: &Palette, t: &crate::i18n::Strings) -> El {
@@ -605,7 +1168,8 @@ fn item(
     danger: bool,
     f: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
-    row()
+    let shortcut = shortcut_for(key);
+    let mut item = row()
         .key(key)
         .role("button")
         .focusable(true)
@@ -628,7 +1192,30 @@ fn item(
                 .font(type_::label())
                 .color(if danger { p.danger } else { p.text })
                 .grow(1.0),
-        )
+        );
+    if !shortcut.is_empty() {
+        item = item.child(text(shortcut).font(type_::section()).color(p.faint));
+    }
+    item
+}
+
+fn shortcut_for(key: &str) -> &'static str {
+    match key {
+        "ctx-new-note" | "ctx-sidebar-new-note" => "⌘N",
+        "ctx-new-tab" => "⌘T",
+        "ctx-tab-close" => "⌘W",
+        "ctx-editor-cut" => "⌘X",
+        "ctx-editor-copy" => "⌘C",
+        "ctx-editor-paste" => "⌘V",
+        "ctx-editor-select-all" => "⌘A",
+        "ctx-format-bold" => "⌘B",
+        "ctx-format-italic" => "⌘I",
+        "ctx-sidebar-search" => "⌘⇧F",
+        "ctx-sidebar-palette" => "⌘O",
+        "ctx-sidebar-daily" => "⌘⇧D",
+        "ctx-sidebar-refresh" => "⌘R",
+        _ => "",
+    }
 }
 
 fn note_name(path: &str) -> &str {

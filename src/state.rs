@@ -1,6 +1,7 @@
 //! Application state and the transitions the UI triggers.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -195,6 +196,8 @@ pub enum Status {
     Captured,
     Replaced(usize),
     Replacing,
+    BackingUp,
+    BackedUp,
 }
 
 /// A row in the flattened file tree. Directories stay in `rows`; visibility depends on which
@@ -232,6 +235,7 @@ pub struct SearchState {
     pub hits: Vec<SearchHit>,
     pub selected: usize,
     pub loading: bool,
+    pub scope: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -408,6 +412,16 @@ pub struct Confirm {
     pub path: String,
 }
 
+pub struct NoteInfo {
+    pub path: String,
+    pub title: String,
+    pub words: usize,
+    pub size: u64,
+    pub modified: String,
+    pub tags: Vec<String>,
+    pub aliases: Vec<String>,
+}
+
 pub struct TableEditor {
     pub range: (usize, usize),
     pub header: Vec<TextEdit>,
@@ -431,6 +445,8 @@ pub struct State {
     pub prefs: Prefs,
     pub root: Option<PathBuf>,
     pub notes: Vec<NoteMeta>,
+    /// Every folder in the vault (including empty ones), relative to the root.
+    pub dirs: Vec<String>,
     pub rows: Vec<Row>,
     pub expanded: HashSet<String>,
     pub current: Option<String>,
@@ -473,6 +489,7 @@ pub struct State {
     pub table_editor: Option<TableEditor>,
     pub graph_open: bool,
     pub graph_global: bool,
+    pub graph_focus: Option<String>,
     pub graph_query: TextEdit,
     pub vault_switcher: bool,
     pub vault_menu: bool,
@@ -555,8 +572,10 @@ pub struct State {
     pub error: Option<String>,
     pub confirm: Option<Confirm>,
     pub new_folder: Option<NewFolder>,
+    pub note_info: Option<NoteInfo>,
     pub menu: Option<ContextMenu>,
     pub rename: Option<RenameDialog>,
+    pub rename_folder: Option<RenameDialog>,
     pub rename_board: Option<RenameDialog>,
     pub tag_rename: Option<TagRename>,
     pub tabs: Vec<String>,
@@ -575,6 +594,7 @@ pub struct State {
     pub recent_notes: Vec<String>,
     pub last_note: Option<String>,
     pub start_note: Option<String>,
+    pub start_board: Option<String>,
     pub pending_anchor: Option<String>,
     pub pending_open: Option<PathBuf>,
     pub demo: bool,
@@ -643,10 +663,16 @@ pub fn init() -> State {
         .get::<String>("last_vault")
         .filter(|p| Path::new(p).is_dir())
         .map(PathBuf::from);
-    let (cli_vault, start_note) = match cli_target() {
+    let (mut cli_vault, start_note) = match cli_target() {
         Some((root, note)) => (Some(root), Some(note)),
         None => (None, None),
     };
+    let start_board = cli_board_target().map(|(vault, board)| {
+        if cli_vault.is_none() {
+            cli_vault = Some(vault);
+        }
+        board
+    });
     let last_note = prefs.get::<String>("last_note");
     let sidebar_w = prefs
         .get::<f32>("sidebar_w")
@@ -667,6 +693,7 @@ pub fn init() -> State {
         prefs,
         root: None,
         notes: Vec::new(),
+        dirs: Vec::new(),
         rows: Vec::new(),
         expanded: HashSet::new(),
         current: None,
@@ -710,6 +737,7 @@ pub fn init() -> State {
         table_editor: None,
         graph_open: false,
         graph_global: false,
+        graph_focus: None,
         graph_query: TextEdit::new(""),
         vault_switcher: false,
         vault_menu: false,
@@ -838,8 +866,10 @@ pub fn init() -> State {
         error: None,
         confirm: None,
         new_folder: None,
+        note_info: None,
         menu: None,
         rename: None,
+        rename_folder: None,
         rename_board: None,
         tag_rename: None,
         tabs: Vec::new(),
@@ -858,6 +888,7 @@ pub fn init() -> State {
         recent_notes,
         last_note,
         start_note,
+        start_board,
         pending_anchor: None,
         pending_open: cli_vault.or(last),
         demo: false,
@@ -1274,6 +1305,8 @@ impl State {
             Status::Captured => t.captured.into(),
             Status::Replaced(n) => format!("{n} · {}", t.replaced),
             Status::Replacing => t.replacing.into(),
+            Status::BackingUp => t.backing_up.into(),
+            Status::BackedUp => t.backed_up.into(),
         }
     }
 
@@ -3070,6 +3103,14 @@ impl State {
     pub fn open_graph(&mut self, global: bool) {
         self.graph_open = true;
         self.graph_global = global;
+        self.graph_focus = None;
+    }
+
+    /// Open the local graph focused on a note, even if that note is not the active one.
+    pub fn open_note_graph(&mut self, path: &str) {
+        self.open_graph(false);
+        self.graph_focus = Some(path.to_string());
+        self.menu = None;
     }
 
     pub fn graph_nodes(&self) -> Vec<&NoteMeta> {
@@ -3086,16 +3127,21 @@ impl State {
         if self.graph_global {
             return self.notes.iter().filter(matches).take(48).collect();
         }
-        let Some(current) = self.current_meta() else {
+        let focus = self
+            .graph_focus
+            .as_deref()
+            .or(self.current.as_deref())
+            .and_then(|path| self.notes.iter().find(|note| note.path == path));
+        let Some(current) = focus else {
             return Vec::new();
         };
         let mut nodes: Vec<&NoteMeta> = vec![current];
-        for note in self.backlinks() {
+        for note in self.backlinks_for(&current.path) {
             if !nodes.iter().any(|node| node.path == note.path) {
                 nodes.push(note);
             }
         }
-        for note in self.outgoing() {
+        for note in self.outgoing_for(&current.path) {
             if !nodes.iter().any(|node| node.path == note.path) {
                 nodes.push(note);
             }
@@ -3109,24 +3155,31 @@ impl State {
 
     fn note_title(&self) -> String {
         self.current
-            .as_ref()
-            .map(|path| {
-                path.rsplit('/')
-                    .next()
-                    .unwrap_or(path)
-                    .trim_end_matches(".md")
-                    .to_string()
-            })
+            .as_deref()
+            .map(note_name_of)
             .unwrap_or_else(|| "Kyanote".into())
     }
 
+    fn note_text_for(&self, path: &str) -> String {
+        if self.current.as_deref() == Some(path) {
+            return self.editor.text.clone();
+        }
+        self.path_full(path)
+            .and_then(|full| fs::read_to_string(full).ok())
+            .unwrap_or_default()
+    }
+
     fn html_document(&self) -> (String, String) {
-        let source = crate::frontmatter::parse(&self.editor.text)
-            .map(|front| &self.editor.text[front.range.end..])
-            .unwrap_or(&self.editor.text);
+        self.html_document_for(self.current.as_deref().unwrap_or(""), &self.editor.text)
+    }
+
+    fn html_document_for(&self, path: &str, text: &str) -> (String, String) {
+        let source = crate::frontmatter::parse(text)
+            .map(|front| &text[front.range.end..])
+            .unwrap_or(text);
         let markdown = wikilink::to_markdown(source);
         let root = self.root.clone();
-        let note = self.current.clone().unwrap_or_default();
+        let note = path.to_string();
         let parser = pulldown_cmark::Parser::new_ext(&markdown, pulldown_cmark::Options::all())
             .map(|event| match event {
                 pulldown_cmark::Event::Start(pulldown_cmark::Tag::Image {
@@ -3147,7 +3200,7 @@ impl State {
             });
         let mut body = String::new();
         pulldown_cmark::html::push_html(&mut body, parser);
-        let title = self.note_title();
+        let title = note_name_of(path);
         let document = format!(
             "<!doctype html>\n<html lang=\"es\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{title}</title>\n<style>\
 :root{{color-scheme:dark light}}\
@@ -3186,8 +3239,14 @@ hr{{border-color:#ccc}}\
 
     /// Export the raw Markdown exactly as it is on disk.
     pub fn export_markdown(&mut self, tx: &mut Tx) {
-        let title = self.note_title();
-        let document = self.editor.text.clone();
+        self.export_markdown_document(self.note_title(), self.editor.text.clone(), tx);
+    }
+
+    pub fn export_markdown_note(&mut self, path: &str, tx: &mut Tx) {
+        self.export_markdown_document(note_name_of(path), self.note_text_for(path), tx);
+    }
+
+    fn export_markdown_document(&mut self, title: String, document: String, tx: &mut Tx) {
         let options = rune::FileDialogOptions {
             title: self.t().export_md.into(),
             file_name: Some(format!("{title}.md")),
@@ -3207,6 +3266,16 @@ hr{{border-color:#ccc}}\
 
     pub fn export_html(&mut self, tx: &mut Tx) {
         let (title, document) = self.html_document();
+        self.export_html_document(title, document, tx);
+    }
+
+    pub fn export_html_note(&mut self, path: &str, tx: &mut Tx) {
+        let text = self.note_text_for(path);
+        let (title, document) = self.html_document_for(path, &text);
+        self.export_html_document(title, document, tx);
+    }
+
+    fn export_html_document(&mut self, title: String, document: String, tx: &mut Tx) {
         let options = rune::FileDialogOptions {
             title: self.t().export_html.into(),
             file_name: Some(format!("{title}.html")),
@@ -3226,12 +3295,17 @@ hr{{border-color:#ccc}}\
 
     /// A standalone SVG of the whole board, sized in points. Cards, shapes, paths and text are
     /// included; the palette matches the current theme.
+    #[allow(dead_code)]
     pub fn board_svg(&self) -> (String, f32, f32) {
+        self.board_svg_for(&self.board_cards)
+    }
+
+    pub fn board_svg_for(&self, cards: &[BoardCard]) -> (String, f32, f32) {
         let dark = self.dark(self.system_dark.get());
         let palette = crate::theme::palette(dark, self.accent);
         let (mut min_x, mut min_y) = (f32::INFINITY, f32::INFINITY);
         let (mut max_x, mut max_y) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
-        for card in &self.board_cards {
+        for card in cards {
             min_x = min_x.min(card.x);
             min_y = min_y.min(card.y);
             max_x = max_x.max(card.x + card.w);
@@ -3274,7 +3348,7 @@ hr{{border-color:#ccc}}\
             hex(palette.bg)
         ));
         svg.push_str("<defs>");
-        for card in &self.board_cards {
+        for card in cards {
             let end = card.end_head.unwrap_or(match card.kind {
                 BoardKind::Arrow => 1,
                 _ => 0,
@@ -3289,7 +3363,7 @@ hr{{border-color:#ccc}}\
             }
         }
         svg.push_str("</defs>");
-        for card in &self.board_cards {
+        for card in cards {
             let stroke = hex(crate::theme::accent(card.color.min(ACCENT_COUNT - 1), dark));
             let fill = card
                 .fill
@@ -3424,14 +3498,57 @@ hr{{border-color:#ccc}}\
     }
 
     pub fn export_board_png(&mut self, tx: &mut Tx) {
-        let (svg, width, height) = self.board_svg();
-        let title = self
-            .t()
-            .board_experimental
-            .split(' ')
+        self.export_board_png_cards(
+            self.t()
+                .board_experimental
+                .split(' ')
+                .next()
+                .unwrap_or("board")
+                .to_string(),
+            self.board_cards.clone(),
+            tx,
+        );
+    }
+
+    pub fn export_board_png_file(&mut self, path: &str, tx: &mut Tx) {
+        let cards = self.board_cards_for(path);
+        let title = path
+            .rsplit('/')
             .next()
-            .unwrap_or("board")
+            .unwrap_or(path)
+            .trim_end_matches(".excalidraw")
+            .trim_end_matches(".json")
             .to_string();
+        let title = if title.is_empty() {
+            "board".to_string()
+        } else {
+            title
+        };
+        self.export_board_png_cards(title, cards, tx);
+    }
+
+    fn board_cards_for(&self, path: &str) -> Vec<BoardCard> {
+        let Some(full) = self.path_full(path) else {
+            return Vec::new();
+        };
+        let Ok(text) = fs::read_to_string(full) else {
+            return Vec::new();
+        };
+        if text.trim_start().starts_with('[') {
+            serde_json::from_str::<Vec<BoardCard>>(&text).unwrap_or_default()
+        } else if text.contains("\"elements\"") {
+            serde_json::from_str::<crate::excalidraw::File>(&text)
+                .map(|file| crate::excalidraw::to_cards(&file))
+                .unwrap_or_default()
+        } else {
+            serde_json::from_str::<BoardFile>(&text)
+                .map(|file| file.cards)
+                .unwrap_or_default()
+        }
+    }
+
+    fn export_board_png_cards(&mut self, title: String, cards: Vec<BoardCard>, tx: &mut Tx) {
+        let (svg, width, height) = self.board_svg_for(&cards);
         let options = rune::FileDialogOptions {
             title: self.t().export_png.into(),
             file_name: Some(format!("{title}.png")),
@@ -3453,6 +3570,16 @@ hr{{border-color:#ccc}}\
 
     pub fn export_pdf(&mut self, tx: &mut Tx) {
         let (title, document) = self.html_document();
+        self.export_pdf_document(title, document, tx);
+    }
+
+    pub fn export_pdf_note(&mut self, path: &str, tx: &mut Tx) {
+        let text = self.note_text_for(path);
+        let (title, document) = self.html_document_for(path, &text);
+        self.export_pdf_document(title, document, tx);
+    }
+
+    fn export_pdf_document(&mut self, title: String, document: String, tx: &mut Tx) {
         let options = rune::FileDialogOptions {
             title: self.t().export_pdf.into(),
             file_name: Some(format!("{title}.pdf")),
@@ -3767,6 +3894,208 @@ hr{{border-color:#ccc}}\
         self.menu = None;
     }
 
+    pub fn copy_relative_path(&mut self, path: &str, tx: &mut Tx) {
+        tx.copy(path.to_string());
+        self.status = Status::Copied;
+        self.menu = None;
+    }
+
+    /// Copy a `[[target]]` wikilink for a note (without the `.md` extension).
+    pub fn copy_wikilink(&mut self, path: &str, tx: &mut Tx) {
+        let target = path.trim_end_matches(".md");
+        tx.copy(format!("[[{target}]]"));
+        self.status = Status::Copied;
+        self.menu = None;
+    }
+
+    /// Open a file or folder in the system's default application.
+    pub fn open_path_external(&mut self, path: &str, tx: &mut Tx) {
+        if let Some(full) = self.path_full(path)
+            && let Err(err) = tx.open_path(&full)
+        {
+            self.error = Some(err.to_string());
+        }
+        self.menu = None;
+    }
+
+    pub fn open_new_window(&mut self) {
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        let Ok(executable) = std::env::current_exe() else {
+            self.error = Some("No se pudo ubicar el ejecutable de Kyanote".into());
+            return;
+        };
+        if let Err(err) = std::process::Command::new(executable)
+            .arg("--vault")
+            .arg(&root)
+            .arg("--new-instance")
+            .spawn()
+        {
+            self.error = Some(format!("No se pudo abrir otra ventana: {err}"));
+        }
+        self.menu = None;
+    }
+
+    pub fn open_board_in_new_window(&mut self, path: &str) {
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        let Ok(executable) = std::env::current_exe() else {
+            self.error = Some("No se pudo ubicar el ejecutable de Kyanote".into());
+            return;
+        };
+        if let Err(err) = std::process::Command::new(executable)
+            .arg("--vault")
+            .arg(&root)
+            .arg("--board")
+            .arg(path)
+            .arg("--new-instance")
+            .spawn()
+        {
+            self.error = Some(format!("No se pudo abrir otra ventana: {err}"));
+        }
+        self.menu = None;
+    }
+
+    pub fn backup_now(&mut self) {
+        self.status = Status::BackingUp;
+        self.io.send(Command::BackupNow);
+        self.menu = None;
+    }
+
+    pub fn open_note_info(&mut self, path: &str) {
+        let Some(full) = self.path_full(path) else {
+            return;
+        };
+        let text = fs::read_to_string(&full).unwrap_or_default();
+        let size = fs::metadata(&full).map(|meta| meta.len()).unwrap_or(0);
+        let modified = fs::metadata(&full)
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|duration| format_date(duration.as_secs()))
+            .unwrap_or_default();
+        let note = self.notes.iter().find(|note| note.path == path);
+        self.note_info = Some(NoteInfo {
+            path: path.to_string(),
+            title: note
+                .map(|note| note.title.clone())
+                .unwrap_or_else(|| note_name_of(path)),
+            words: text.split_whitespace().count(),
+            size,
+            modified,
+            tags: note.map(|note| note.tags.clone()).unwrap_or_default(),
+            aliases: note.map(|note| note.aliases.clone()).unwrap_or_default(),
+        });
+        self.menu = None;
+    }
+
+    pub fn duplicate_note(&mut self, path: &str) {
+        self.io.send(Command::DuplicateNote {
+            path: path.to_string(),
+        });
+        self.menu = None;
+    }
+
+    pub fn duplicate_board(&mut self, path: &str) {
+        self.io.send(Command::DuplicateBoard {
+            path: path.to_string(),
+        });
+        self.menu = None;
+    }
+
+    pub fn copy_tag(&mut self, tag: &str, tx: &mut Tx) {
+        tx.copy(format!("#{tag}"));
+        self.status = Status::Copied;
+        self.menu = None;
+    }
+
+    pub fn expand_all(&mut self) {
+        self.expanded = self
+            .rows
+            .iter()
+            .filter(|row| row.is_dir)
+            .map(|row| row.path.clone())
+            .collect();
+    }
+
+    pub fn collapse_all(&mut self) {
+        self.expanded.clear();
+    }
+
+    pub fn search_in_folder(&mut self, folder: &str) {
+        self.open_search();
+        if let Some(search) = &mut self.search {
+            search.scope = Some(folder.to_string());
+        }
+        self.search_changed();
+    }
+
+    pub fn search_for(&mut self, text: &str) {
+        let query = text
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .unwrap_or(text)
+            .chars()
+            .take(120)
+            .collect::<String>();
+        if query.trim().is_empty() {
+            return;
+        }
+        self.open_search();
+        if let Some(search) = &mut self.search {
+            search.query = TextEdit::new(query);
+        }
+        self.search_changed();
+    }
+
+    pub fn create_note_from_selection(&mut self, text: &str) {
+        if self.root.is_none() {
+            return;
+        }
+        let text = text.trim();
+        if text.is_empty() {
+            return;
+        }
+        let first = text.lines().next().unwrap_or("Nota").trim();
+        let slug: String = first
+            .chars()
+            .take(48)
+            .map(|c| {
+                if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' {
+                    c
+                } else {
+                    ' '
+                }
+            })
+            .collect();
+        let slug = slug.split_whitespace().collect::<Vec<_>>().join(" ");
+        let slug = if slug.is_empty() {
+            self.t().untitled.to_string()
+        } else {
+            slug
+        };
+        self.status = Status::Capturing;
+        self.io.send(Command::Capture {
+            name: format!("{slug}.md"),
+            text: text.to_string(),
+        });
+    }
+
+    pub fn import_files_dialog(&mut self, tx: &mut Tx) {
+        let options = rune::FileDialogOptions {
+            title: self.t().import_files.into(),
+            ..Default::default()
+        };
+        tx.open_files(options, |s: &mut State, result, tx| match result {
+            Ok(Some(paths)) => s.import_files(&paths, tx),
+            Ok(None) => {}
+            Err(err) => s.error = Some(err.to_string()),
+        });
+    }
+
     pub fn open_in_new_window(&mut self, path: &str) {
         let Some(root) = self.root.clone() else {
             return;
@@ -3808,6 +4137,15 @@ hr{{border-color:#ccc}}\
             parent: parent.to_string(),
             value,
         });
+        // Reveal the folder that will receive the new child once the vault is rescanned.
+        let mut base = String::new();
+        for part in parent.split('/').filter(|part| !part.is_empty()) {
+            if !base.is_empty() {
+                base.push('/');
+            }
+            base.push_str(part);
+            self.expanded.insert(base.clone());
+        }
         self.menu = None;
     }
 
@@ -3876,6 +4214,32 @@ hr{{border-color:#ccc}}\
             return;
         }
         self.io.send(Command::Rename {
+            from: dialog.from,
+            to,
+        });
+    }
+
+    pub fn start_folder_rename(&mut self, path: &str) {
+        self.menu = None;
+        let value = path.rsplit('/').next().unwrap_or(path).to_string();
+        let mut input = TextEdit::new(&value);
+        input.set_selection(0, value.len());
+        self.rename_folder = Some(RenameDialog {
+            from: path.to_string(),
+            value: input,
+        });
+    }
+
+    pub fn submit_folder_rename(&mut self) {
+        let Some(dialog) = self.rename_folder.take() else {
+            return;
+        };
+        let to = dialog.value.text.trim().trim_matches('/').to_string();
+        let from_name = dialog.from.rsplit('/').next().unwrap_or(&dialog.from);
+        if to.is_empty() || to == from_name {
+            return;
+        }
+        self.io.send(Command::RenameFolder {
             from: dialog.from,
             to,
         });
@@ -4979,6 +5343,7 @@ hr{{border-color:#ccc}}\
             hits: Vec::new(),
             selected: 0,
             loading: false,
+            scope: None,
         });
         self.search_changed();
     }
@@ -5001,7 +5366,8 @@ hr{{border-color:#ccc}}\
         search.confirm_replace = false;
         let req = search.req;
         let query = search.query.text.clone();
-        self.io.send(Command::Search { query, req });
+        let scope = search.scope.clone();
+        self.io.send(Command::Search { query, req, scope });
     }
 
     pub fn replace_all(&mut self, _tx: &mut Tx) {
@@ -5018,9 +5384,14 @@ hr{{border-color:#ccc}}\
         }
         search.confirm_replace = false;
         let replacement = search.replace.text.clone();
+        let scope = search.scope.clone();
         self.save_now();
         self.status = Status::Replacing;
-        self.io.send(Command::ReplaceAll { query, replacement });
+        self.io.send(Command::ReplaceAll {
+            query,
+            replacement,
+            scope,
+        });
     }
 
     pub fn search_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -5095,6 +5466,13 @@ hr{{border-color:#ccc}}\
         let Some(current) = self.current_meta() else {
             return Vec::new();
         };
+        self.backlinks_for(&current.path)
+    }
+
+    pub fn backlinks_for(&self, path: &str) -> Vec<&NoteMeta> {
+        let Some(current) = self.notes.iter().find(|note| note.path == path) else {
+            return Vec::new();
+        };
         let stem = current.title.to_lowercase();
         let path = current.path.trim_end_matches(".md").to_lowercase();
         self.notes
@@ -5116,6 +5494,13 @@ hr{{border-color:#ccc}}\
 
     pub fn outgoing(&self) -> Vec<&NoteMeta> {
         let Some(current) = self.current_meta() else {
+            return Vec::new();
+        };
+        self.outgoing_for(&current.path)
+    }
+
+    pub fn outgoing_for(&self, path: &str) -> Vec<&NoteMeta> {
+        let Some(current) = self.notes.iter().find(|note| note.path == path) else {
             return Vec::new();
         };
         let mut out = Vec::new();
@@ -5258,7 +5643,7 @@ hr{{border-color:#ccc}}\
     }
 
     pub fn rebuild_rows(&mut self) {
-        self.rows = build_rows(&self.notes, &self.board_files, &self.pinned);
+        self.rows = build_rows(&self.notes, &self.board_files, &self.dirs, &self.pinned);
     }
 
     pub fn is_pinned(&self, path: &str) -> bool {
@@ -5343,6 +5728,7 @@ hr{{border-color:#ccc}}\
                 root,
                 notes,
                 boards,
+                dirs,
             } => {
                 let switched = self.root.as_deref() != Some(root.as_path());
                 if switched {
@@ -5360,6 +5746,7 @@ hr{{border-color:#ccc}}\
                 self.root = Some(root.clone());
                 self.load_vault_view();
                 self.notes = notes;
+                self.dirs = dirs;
                 let mut boards = boards;
                 if self.board_open && !boards.contains(&self.board_file) {
                     boards.push(self.board_file.clone());
@@ -5406,6 +5793,12 @@ hr{{border-color:#ccc}}\
                     if let Some(target) = target {
                         self.open_note(&target, tx);
                     }
+                }
+                if !self.board_open
+                    && let Some(board) = self.start_board.take()
+                    && self.board_files.contains(&board)
+                {
+                    self.open_board_file(&board);
                 }
                 tx.set_title(format!("{} — Kyanote", self.vault_name()));
             }
@@ -5523,6 +5916,74 @@ hr{{border-color:#ccc}}\
                 self.status = Status::Saved;
                 self.menu = None;
             }
+            Event::FolderRenamed {
+                from,
+                to,
+                notes,
+                boards,
+                dirs,
+            } => {
+                let prefix = format!("{from}/");
+                let remap = |path: &str| -> Option<String> {
+                    if path == from {
+                        Some(to.clone())
+                    } else {
+                        path.strip_prefix(&prefix)
+                            .map(|rest| format!("{to}/{rest}"))
+                    }
+                };
+                for tab in &mut self.tabs {
+                    if let Some(next) = remap(tab) {
+                        *tab = next;
+                    }
+                }
+                let parked: HashMap<String, ParkedTab> = std::mem::take(&mut self.parked)
+                    .into_iter()
+                    .map(|(path, tab)| (remap(&path).unwrap_or(path), tab))
+                    .collect();
+                self.parked = parked;
+                self.pinned = std::mem::take(&mut self.pinned)
+                    .into_iter()
+                    .map(|path| remap(&path).unwrap_or(path))
+                    .collect();
+                self.icon_colors = std::mem::take(&mut self.icon_colors)
+                    .into_iter()
+                    .map(|(path, color)| (remap(&path).unwrap_or(path), color))
+                    .collect();
+                self.expanded = std::mem::take(&mut self.expanded)
+                    .into_iter()
+                    .map(|path| remap(&path).unwrap_or(path))
+                    .collect();
+                if let Some(current) = self.current.clone()
+                    && let Some(next) = remap(&current)
+                {
+                    self.current = Some(next.clone());
+                    let _ = self.prefs.set("last_note", &next);
+                }
+                if let Some(next) = remap(&self.history_path) {
+                    self.history_path = next;
+                }
+                if let Some(split) = &mut self.split
+                    && let Some(next) = remap(&split.path)
+                {
+                    split.path = next;
+                }
+                if let Some(next) = self.last_note.as_deref().and_then(remap) {
+                    self.last_note = Some(next);
+                }
+                if let Some(next) = remap(&self.board_file) {
+                    self.board_file = next;
+                    let _ = self.prefs.set("board_file", &self.board_file);
+                }
+                self.notes = notes;
+                self.board_files = boards;
+                self.dirs = dirs;
+                self.save_pins();
+                self.save_icon_colors();
+                self.rebuild_rows();
+                self.status = Status::Saved;
+                self.menu = None;
+            }
             Event::BoardRenamed { from, to } => {
                 for name in &mut self.board_files {
                     if *name == from {
@@ -5542,6 +6003,7 @@ hr{{border-color:#ccc}}\
                     candidate == path || candidate.starts_with(&format!("{path}/"))
                 };
                 self.board_files.retain(|name| !inside(name));
+                self.dirs.retain(|dir| !inside(dir));
                 if inside(&self.board_file) {
                     self.board_file = "board.excalidraw".into();
                     self.board_cards.clear();
@@ -5642,6 +6104,9 @@ hr{{border-color:#ccc}}\
             Event::BackedUp { path, count } => {
                 if count > 0 {
                     self.last_backup = Some((path.display().to_string(), count));
+                    self.status = Status::BackedUp;
+                } else {
+                    self.status = Status::Notes(self.notes.len());
                 }
             }
             Event::Captured { path } => {
@@ -5801,6 +6266,33 @@ fn today_string() -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }
 
+fn note_name_of(path: &str) -> String {
+    path.rsplit('/')
+        .next()
+        .unwrap_or(path)
+        .trim_end_matches(".md")
+        .to_string()
+}
+
+fn format_date(seconds: u64) -> String {
+    let (year, month, day) = civil_from_days((seconds / 86_400) as i64);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// Howard Hinnant's `civil_from_days`: days since 1970-01-01 to a Gregorian date.
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let year = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if month <= 2 { year + 1 } else { year }, month, day)
+}
+
 pub fn image_key(note: &str, src: &str) -> String {
     format!("{note}\u{1f}{src}")
 }
@@ -5848,6 +6340,23 @@ pub fn cli_target() -> Option<(PathBuf, String)> {
     let parent = file.parent()?.to_path_buf();
     let name = file.file_name()?.to_string_lossy().into_owned();
     Some((parent, name))
+}
+
+fn cli_board_target() -> Option<(PathBuf, String)> {
+    let mut args = std::env::args().skip(1);
+    let mut vault = None;
+    let mut board = None;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--vault" => vault = args.next().map(PathBuf::from),
+            "--board" => board = args.next(),
+            _ => {}
+        }
+    }
+    match (vault, board) {
+        (Some(vault), Some(board)) if !board.trim().is_empty() => Some((vault, board)),
+        _ => None,
+    }
 }
 
 fn parse_kyanote_uri(uri: &str) -> Option<(PathBuf, String)> {
@@ -5907,8 +6416,19 @@ struct Trie {
     boards: Vec<String>,
 }
 
-fn build_rows(notes: &[NoteMeta], boards: &[String], pinned: &HashSet<String>) -> Vec<Row> {
+fn build_rows(
+    notes: &[NoteMeta],
+    boards: &[String],
+    dirs: &[String],
+    pinned: &HashSet<String>,
+) -> Vec<Row> {
     let mut trie = Trie::default();
+    for dir in dirs {
+        let mut node = &mut trie;
+        for part in dir.split('/').filter(|part| !part.is_empty()) {
+            node = node.dirs.entry(part.to_string()).or_default();
+        }
+    }
     for board in boards {
         let parts: Vec<&str> = board.split('/').collect();
         let mut node = &mut trie;
@@ -7215,7 +7735,7 @@ mod tests {
     #[test]
     fn flattens_dirs_before_notes() {
         let notes = vec![note("b.md", ""), note("a/x.md", ""), note("a/y.md", "")];
-        let rows = build_rows(&notes, &[], &HashSet::new());
+        let rows = build_rows(&notes, &[], &[], &HashSet::new());
         let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(names, ["a", "x.md", "y.md", "b.md"]);
         assert_eq!(rows[1].depth, 1);
@@ -7223,11 +7743,24 @@ mod tests {
     }
 
     #[test]
+    fn empty_dirs_appear_nested() {
+        let notes = vec![note("a/x.md", "")];
+        let dirs = vec!["a".to_string(), "a/b".to_string(), "a/b/c".to_string()];
+        let rows = build_rows(&notes, &[], &dirs, &HashSet::new());
+        let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["a", "b", "c", "x.md"]);
+        assert_eq!(rows[1].depth, 1);
+        assert_eq!(rows[2].depth, 2);
+        assert_eq!(rows[2].parent, Some(1));
+        assert_eq!(rows[3].parent, Some(0));
+    }
+
+    #[test]
     fn pinned_items_come_first() {
         let notes = vec![note("b.md", ""), note("a.md", ""), note("c/x.md", "")];
         let mut pinned = HashSet::new();
         pinned.insert("b.md".to_string());
-        let rows = build_rows(&notes, &[], &pinned);
+        let rows = build_rows(&notes, &[], &[], &pinned);
         let names: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(names, ["b.md", "c", "x.md", "a.md"]);
     }

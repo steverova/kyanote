@@ -129,9 +129,19 @@ pub enum Command {
         from: String,
         to: String,
     },
+    RenameFolder {
+        from: String,
+        to: String,
+    },
     RenameBoard {
         from: String,
         to: String,
+    },
+    DuplicateNote {
+        path: String,
+    },
+    DuplicateBoard {
+        path: String,
     },
     Delete {
         path: String,
@@ -182,6 +192,7 @@ pub enum Command {
     Search {
         query: String,
         req: u64,
+        scope: Option<String>,
     },
     Capture {
         name: String,
@@ -211,12 +222,14 @@ pub enum Command {
     ReplaceAll {
         query: String,
         replacement: String,
+        scope: Option<String>,
     },
     RenameTag {
         from: String,
         to: String,
     },
     BackupVault,
+    BackupNow,
     ListTrash,
     RestoreTrash {
         id: String,
@@ -241,6 +254,7 @@ pub enum Event {
         root: PathBuf,
         notes: Vec<NoteMeta>,
         boards: Vec<String>,
+        dirs: Vec<String>,
     },
     Opened {
         path: String,
@@ -257,6 +271,13 @@ pub enum Event {
         from: String,
         to: String,
         notes: Vec<NoteMeta>,
+    },
+    FolderRenamed {
+        from: String,
+        to: String,
+        notes: Vec<NoteMeta>,
+        boards: Vec<String>,
+        dirs: Vec<String>,
     },
     BoardRenamed {
         from: String,
@@ -437,6 +458,7 @@ fn run(rx: Receiver<Command>, cmd_tx: Sender<Command>, events: Sender<Event>, wa
                                     root: root.clone(),
                                     notes: scan(root),
                                     boards: scan_boards(root),
+                                    dirs: scan_dirs(root),
                                 },
                             );
                             last_external = Instant::now();
@@ -496,6 +518,7 @@ fn handle(
                     root: path.clone(),
                     notes: scan(&path),
                     boards: scan_boards(&path),
+                    dirs: scan_dirs(&path),
                 },
             );
         }
@@ -511,6 +534,7 @@ fn handle(
                         root: root.clone(),
                         notes: scan(root),
                         boards: scan_boards(root),
+                        dirs: scan_dirs(root),
                     },
                 );
             }
@@ -599,6 +623,60 @@ fn handle(
             Ok(to) => {
                 let notes = root.as_deref().map(scan).unwrap_or_default();
                 emit(events, wake, Event::Renamed { from, to, notes });
+            }
+            Err(err) => emit(events, wake, Event::Error(err)),
+        },
+        Command::RenameFolder { from, to } => match rename_folder(root.as_deref(), &from, &to) {
+            Ok(to) => {
+                let (notes, boards, dirs) = root
+                    .as_deref()
+                    .map(|root| (scan(root), scan_boards(root), scan_dirs(root)))
+                    .unwrap_or_default();
+                emit(
+                    events,
+                    wake,
+                    Event::FolderRenamed {
+                        from,
+                        to,
+                        notes,
+                        boards,
+                        dirs,
+                    },
+                );
+            }
+            Err(err) => emit(events, wake, Event::Error(err)),
+        },
+        Command::DuplicateNote { path } => match duplicate_note(root.as_deref(), &path) {
+            Ok(()) => {
+                if let Some(root) = &root {
+                    emit(
+                        events,
+                        wake,
+                        Event::Vault {
+                            root: root.clone(),
+                            notes: scan(root),
+                            boards: scan_boards(root),
+                            dirs: scan_dirs(root),
+                        },
+                    );
+                }
+            }
+            Err(err) => emit(events, wake, Event::Error(err)),
+        },
+        Command::DuplicateBoard { path } => match duplicate_board(root.as_deref(), &path) {
+            Ok(()) => {
+                if let Some(root) = &root {
+                    emit(
+                        events,
+                        wake,
+                        Event::Vault {
+                            root: root.clone(),
+                            notes: scan(root),
+                            boards: scan_boards(root),
+                            dirs: scan_dirs(root),
+                        },
+                    );
+                }
             }
             Err(err) => emit(events, wake, Event::Error(err)),
         },
@@ -708,10 +786,10 @@ fn handle(
             Ok(bytes) => emit(events, wake, Event::ImageLoaded { key, bytes }),
             Err(message) => emit(events, wake, Event::ImageFailed { key, message }),
         },
-        Command::Search { query, req } => {
+        Command::Search { query, req, scope } => {
             let hits = root
                 .as_deref()
-                .map(|root| search_notes(root, &query))
+                .map(|root| search_notes(root, &query, scope.as_deref()))
                 .unwrap_or_default();
             emit(events, wake, Event::SearchResults { req, hits });
         }
@@ -781,6 +859,7 @@ fn handle(
                                 root: root.clone(),
                                 notes: scan(root),
                                 boards: scan_boards(root),
+                                dirs: scan_dirs(root),
                             },
                         );
                     }
@@ -788,12 +867,14 @@ fn handle(
                 Err(err) => emit(events, wake, Event::Error(err)),
             }
         }
-        Command::ReplaceAll { query, replacement } => {
-            match replace_all(root.as_deref(), &query, &replacement) {
-                Ok((count, paths)) => emit(events, wake, Event::Replaced { count, paths }),
-                Err(err) => emit(events, wake, Event::Error(err)),
-            }
-        }
+        Command::ReplaceAll {
+            query,
+            replacement,
+            scope,
+        } => match replace_all(root.as_deref(), &query, &replacement, scope.as_deref()) {
+            Ok((count, paths)) => emit(events, wake, Event::Replaced { count, paths }),
+            Err(err) => emit(events, wake, Event::Error(err)),
+        },
         Command::RenameTag { from, to } => match rename_tag(root.as_deref(), &from, &to) {
             Ok((count, paths)) => emit(events, wake, Event::Replaced { count, paths }),
             Err(err) => emit(events, wake, Event::Error(err)),
@@ -801,6 +882,13 @@ fn handle(
         Command::BackupVault => {
             if let Some(root) = root
                 && let Ok((path, count)) = backup_vault(root)
+            {
+                emit(events, wake, Event::BackedUp { path, count });
+            }
+        }
+        Command::BackupNow => {
+            if let Some(root) = root
+                && let Ok((path, count)) = backup_vault_forced(root)
             {
                 emit(events, wake, Event::BackedUp { path, count });
             }
@@ -1138,7 +1226,15 @@ fn create_note(root: Option<&Path>, name: &str) -> Result<(String, String), Stri
     Ok((rel, String::new()))
 }
 
-fn search_notes(root: &Path, query: &str) -> Vec<SearchHit> {
+fn in_scope(path: &str, scope: Option<&str>) -> bool {
+    let Some(scope) = scope.map(str::trim).filter(|scope| !scope.is_empty()) else {
+        return true;
+    };
+    let prefix = format!("{}/", scope.trim_matches('/'));
+    path.starts_with(&prefix)
+}
+
+fn search_notes(root: &Path, query: &str, scope: Option<&str>) -> Vec<SearchHit> {
     let query = query.trim();
     if query.is_empty() {
         return Vec::new();
@@ -1149,6 +1245,7 @@ fn search_notes(root: &Path, query: &str) -> Vec<SearchHit> {
         let tag = tag.to_lowercase();
         return notes
             .into_iter()
+            .filter(|note| in_scope(&note.path, scope))
             .filter(|note| note.tags.iter().any(|candidate| candidate == &tag))
             .take(50)
             .map(|note| SearchHit {
@@ -1163,6 +1260,9 @@ fn search_notes(root: &Path, query: &str) -> Vec<SearchHit> {
     let needle = query.to_lowercase();
     let mut hits = Vec::new();
     for note in notes {
+        if !in_scope(&note.path, scope) {
+            continue;
+        }
         let full = root.join(note.path.replace('/', std::path::MAIN_SEPARATOR_STR));
         let Ok(bytes) = fs::read(&full) else { continue };
         let text = String::from_utf8_lossy(&bytes);
@@ -1303,6 +1403,145 @@ fn rename_note(root: Option<&Path>, from: &str, to: &str) -> Result<String, Stri
         .map_err(|err| format!("No se pudo renombrar {}: {err}", from_full.display()))?;
     rewrite_links(root, from, &to_rel)?;
     Ok(to_rel)
+}
+
+fn rename_folder(root: Option<&Path>, from: &str, to: &str) -> Result<String, String> {
+    let root = root.ok_or_else(|| "No hay un vault abierto".to_string())?;
+    let from = from.trim().trim_matches('/');
+    if from.is_empty() || from.split('/').any(|part| part == ".." || part.is_empty()) {
+        return Err("Ruta de carpeta inválida".into());
+    }
+    let parent = from
+        .rsplit_once('/')
+        .map(|(parent, _)| parent)
+        .unwrap_or("");
+    let name = sanitize_folder_name(to)?;
+    let to = if parent.is_empty() {
+        name
+    } else {
+        format!("{parent}/{name}")
+    };
+    if to == from {
+        return Ok(to);
+    }
+    let from_full = root.join(from.replace('/', std::path::MAIN_SEPARATOR_STR));
+    let to_full = root.join(to.replace('/', std::path::MAIN_SEPARATOR_STR));
+    if !from_full.is_dir() {
+        return Err(format!("No se encontró la carpeta {}", from_full.display()));
+    }
+    if to_full.exists() {
+        return Err(format!("Ya existe {}", to_full.display()));
+    }
+    fs::rename(&from_full, &to_full)
+        .map_err(|err| format!("No se pudo renombrar {}: {err}", from_full.display()))?;
+    rewrite_folder_links(root, from, &to)?;
+    Ok(to)
+}
+
+fn sanitize_folder_name(name: &str) -> Result<String, String> {
+    let name = name.trim().trim_matches('/');
+    if name.is_empty()
+        || name.contains('/')
+        || name.contains('\\')
+        || name == "."
+        || name == ".."
+        || name.starts_with('.')
+    {
+        return Err("Nombre de carpeta inválido".into());
+    }
+    let clean: String = name
+        .chars()
+        .map(|c| {
+            if matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let clean = clean.trim().trim_matches('.').to_string();
+    if clean.is_empty() {
+        return Err("Nombre de carpeta inválido".into());
+    }
+    Ok(clean)
+}
+
+/// Rewrite wikilinks that point into the folder that was just renamed.
+fn rewrite_folder_links(root: &Path, from: &str, to: &str) -> Result<(), String> {
+    let notes = scan(root);
+    let prefix = format!("{to}/");
+    let mut pairs = Vec::new();
+    for note in &notes {
+        if let Some(rest) = note.path.strip_prefix(&prefix) {
+            pairs.push((format!("{from}/{rest}"), note.path.clone()));
+        }
+    }
+    if pairs.is_empty() {
+        return Ok(());
+    }
+    for note in notes {
+        let full = root.join(note.path.replace('/', std::path::MAIN_SEPARATOR_STR));
+        let Ok(bytes) = fs::read(&full) else {
+            continue;
+        };
+        let mut text = String::from_utf8_lossy(&bytes).into_owned();
+        let mut changed = false;
+        for (old_path, new_path) in &pairs {
+            let old_path = old_path.trim_end_matches(".md");
+            let new_path = new_path.trim_end_matches(".md");
+            let old_stem = old_path.rsplit('/').next().unwrap_or(old_path);
+            let new_stem = new_path.rsplit('/').next().unwrap_or(new_path);
+            let (next, did) =
+                wikilink::rewrite_targets(&text, old_path, old_stem, new_path, new_stem);
+            if did {
+                text = next;
+                changed = true;
+            }
+        }
+        if changed {
+            fs::write(&full, text)
+                .map_err(|err| format!("No se pudo actualizar {}: {err}", full.display()))?;
+        }
+    }
+    Ok(())
+}
+
+fn duplicate_note(root: Option<&Path>, path: &str) -> Result<(), String> {
+    let root = root.ok_or_else(|| "No hay un vault abierto".to_string())?;
+    duplicate_relative(root, path).map(|_| ())
+}
+
+fn duplicate_board(root: Option<&Path>, path: &str) -> Result<(), String> {
+    let root = root.ok_or_else(|| "No hay un vault abierto".to_string())?;
+    duplicate_relative(root, path).map(|_| ())
+}
+
+fn duplicate_relative(root: &Path, rel: &str) -> Result<String, String> {
+    let full = root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+    if !full.is_file() {
+        return Err(format!("No se encontró {}", full.display()));
+    }
+    let (dir, file) = rel.rsplit_once('/').unwrap_or(("", rel));
+    let (stem, ext) = match file.rsplit_once('.') {
+        Some((stem, ext)) => (stem, format!(".{ext}")),
+        None => (file, String::new()),
+    };
+    let mut index = 2;
+    loop {
+        let name = format!("{stem} {index}{ext}");
+        let candidate = if dir.is_empty() {
+            name
+        } else {
+            format!("{dir}/{name}")
+        };
+        let target = root.join(candidate.replace('/', std::path::MAIN_SEPARATOR_STR));
+        if !target.exists() {
+            fs::copy(&full, &target)
+                .map_err(|err| format!("No se pudo duplicar {}: {err}", full.display()))?;
+            return Ok(candidate);
+        }
+        index += 1;
+    }
 }
 
 fn rewrite_links(root: &Path, from: &str, to: &str) -> Result<(), String> {
@@ -1570,6 +1809,43 @@ fn walk_boards(root: &Path, dir: &Path, out: &mut Vec<String>) {
         {
             out.push(rel.to_string_lossy().replace('\\', "/"));
         }
+    }
+}
+
+/// Every folder in the vault, relative and with `/` separators. Empty folders are included so
+/// the sidebar can show them and offer them as a parent for new folders or notes.
+fn scan_dirs(root: &Path) -> Vec<String> {
+    let mut dirs = Vec::new();
+    walk_dirs(root, root, &mut dirs);
+    dirs.sort_by_key(|name| name.to_lowercase());
+    dirs
+}
+
+fn walk_dirs(root: &Path, dir: &Path, out: &mut Vec<String>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.')
+            || matches!(
+                name.as_str(),
+                "node_modules" | "target" | "dist" | "build" | "out"
+            )
+        {
+            continue;
+        }
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if !kind.is_dir() {
+            continue;
+        }
+        let path = entry.path();
+        if let Ok(rel) = path.strip_prefix(root) {
+            out.push(rel.to_string_lossy().replace('\\', "/"));
+        }
+        walk_dirs(root, &path, out);
     }
 }
 
@@ -1983,6 +2259,7 @@ fn replace_all(
     root: Option<&Path>,
     query: &str,
     replacement: &str,
+    scope: Option<&str>,
 ) -> Result<(usize, Vec<String>), String> {
     let root = root.ok_or_else(|| "No hay un vault abierto".to_string())?;
     let query = query.trim();
@@ -1993,6 +2270,9 @@ fn replace_all(
     let mut count = 0;
     let mut paths = Vec::new();
     for note in notes {
+        if !in_scope(&note.path, scope) {
+            continue;
+        }
         let full = root.join(note.path.replace('/', std::path::MAIN_SEPARATOR_STR));
         let Ok(bytes) = fs::read(&full) else { continue };
         let text = String::from_utf8_lossy(&bytes);
@@ -2012,6 +2292,14 @@ const MAX_BACKUPS: usize = 5;
 const BACKUP_INTERVAL: u64 = 60 * 60;
 
 fn backup_vault(root: &Path) -> Result<(PathBuf, usize), String> {
+    backup_vault_with(root, false)
+}
+
+fn backup_vault_forced(root: &Path) -> Result<(PathBuf, usize), String> {
+    backup_vault_with(root, true)
+}
+
+fn backup_vault_with(root: &Path, force: bool) -> Result<(PathBuf, usize), String> {
     let dir = root.join(".kyanote").join("backups");
     fs::create_dir_all(&dir).map_err(|err| format!("No se pudo crear {}: {err}", dir.display()))?;
     let now = SystemTime::now()
@@ -2019,7 +2307,8 @@ fn backup_vault(root: &Path) -> Result<(PathBuf, usize), String> {
         .map(|time| time.as_secs())
         .unwrap_or(0);
     let last = dir.join(".last");
-    if let Ok(text) = fs::read_to_string(&last)
+    if !force
+        && let Ok(text) = fs::read_to_string(&last)
         && let Ok(previous) = text.trim().parse::<u64>()
         && now.saturating_sub(previous) < BACKUP_INTERVAL
     {
@@ -2325,6 +2614,7 @@ mod tests {
         io.send(Command::ReplaceAll {
             query: "hola".into(),
             replacement: "chau".into(),
+            scope: None,
         });
         match wait_until(&io, |event| matches!(event, Event::Replaced { .. })) {
             Event::Replaced { count, paths } => {
@@ -2354,6 +2644,76 @@ mod tests {
         }
 
         drop(io);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scoped_replace_only_touches_the_folder() {
+        let dir =
+            std::env::temp_dir().join(format!("kyanote-scoped-replace-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("Carpeta")).unwrap();
+        fs::write(dir.join("Carpeta/a.md"), "hola\n").unwrap();
+        fs::write(dir.join("b.md"), "hola\n").unwrap();
+
+        let mut io = VaultIo::new();
+        let wake: rune::Waker = Arc::new(|| {});
+        io.spawn(wake);
+        io.send(Command::OpenVault(dir.clone()));
+        let _ = wait_until(&io, |event| matches!(event, Event::Vault { .. }));
+        io.send(Command::ReplaceAll {
+            query: "hola".into(),
+            replacement: "chau".into(),
+            scope: Some("Carpeta".into()),
+        });
+        match wait_until(&io, |event| matches!(event, Event::Replaced { .. })) {
+            Event::Replaced { count, paths } => {
+                assert_eq!(count, 1);
+                assert_eq!(paths, ["Carpeta/a.md"]);
+            }
+            other => panic!("expected a replacement, got {other:?}"),
+        }
+        assert_eq!(
+            fs::read_to_string(dir.join("Carpeta/a.md")).unwrap(),
+            "chau\n"
+        );
+        assert_eq!(fs::read_to_string(dir.join("b.md")).unwrap(), "hola\n");
+        drop(io);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rename_folder_moves_notes_and_rewrites_links() {
+        let dir =
+            std::env::temp_dir().join(format!("kyanote-rename-folder-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("Carpeta")).unwrap();
+        fs::write(dir.join("Carpeta/Uno.md"), "# Uno\n").unwrap();
+        fs::write(dir.join("Otra.md"), "Ver [[Carpeta/Uno]]\n").unwrap();
+
+        let to = rename_folder(Some(&dir), "Carpeta", "Proyectos").unwrap();
+        assert_eq!(to, "Proyectos");
+        assert!(dir.join("Proyectos/Uno.md").is_file());
+        assert!(!dir.join("Carpeta").exists());
+        assert_eq!(
+            fs::read_to_string(dir.join("Otra.md")).unwrap(),
+            "Ver [[Proyectos/Uno]]\n"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn duplicate_relative_picks_a_free_name() {
+        let dir = std::env::temp_dir().join(format!("kyanote-duplicate-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("A.md"), "uno\n").unwrap();
+
+        let first = duplicate_relative(&dir, "A.md").unwrap();
+        let second = duplicate_relative(&dir, "A.md").unwrap();
+        assert_eq!(first, "A 2.md");
+        assert_eq!(second, "A 3.md");
+        assert_eq!(fs::read_to_string(dir.join(&first)).unwrap(), "uno\n");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -2593,6 +2953,7 @@ mod search_tests {
         io.send(Command::Search {
             query: "hola".into(),
             req: 1,
+            scope: None,
         });
         match wait_until(&io, |event| matches!(event, Event::SearchResults { .. })) {
             Event::SearchResults { req, hits } => {
@@ -2607,6 +2968,7 @@ mod search_tests {
         io.send(Command::Search {
             query: "#idea".into(),
             req: 2,
+            scope: None,
         });
         match wait_until(&io, |event| matches!(event, Event::SearchResults { .. })) {
             Event::SearchResults { hits, .. } => {

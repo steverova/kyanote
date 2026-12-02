@@ -137,3 +137,11 @@
 - [x] Board text size/font changes commit the inline editor instead of panicking.
 - [x] Rune updated to commit `45e2375`.
 - [x] 155 tests passing; `fmt` and `clippy` clean.
+- [x] Recursive folder creation; empty folders appear in the tree and can parent more folders.
+- [x] Folder context menu: rename, copy relative path, open in file manager, scoped search.
+- [x] Note menu: copy wikilink, duplicate, note info, local graph, per-note export, open externally.
+- [x] Board menu: duplicate, export PNG, copy/reveal/open externally, new window.
+- [x] Sidebar menu: expand/collapse all, back up now, import files, search, palette, daily note, new window.
+- [x] Editor menu: format group, insert blocks, JSON/properties/table tools; selection search/create note.
+- [x] Shortcut hints in menus; disabled tab-move items instead of hidden.
+- [x] 168 tests passing; `fmt` and `clippy` clean.

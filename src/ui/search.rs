@@ -94,6 +94,45 @@ pub fn overlay(s: &State, p: &Palette) -> El {
 
     let query = search.query.text.trim().to_string();
     let mut results = col().key("search-results").w_full().gap(1.0).padding(4.0);
+    if let Some(scope) = search.scope.clone() {
+        results = results.child(
+            row()
+                .key("search-scope")
+                .w_full()
+                .h(28.0)
+                .px(8.0)
+                .gap(6.0)
+                .center_y()
+                .radius(6.0)
+                .fill(p.accent_soft)
+                .child(icon(&icons::FOLDER, 12.0).color(p.accent))
+                .child(
+                    text(format!("{}: {scope}", t.search_scope))
+                        .font(type_::section())
+                        .color(p.text)
+                        .truncate()
+                        .grow(1.0),
+                )
+                .child(
+                    row()
+                        .key("search-scope-clear")
+                        .role("button")
+                        .focusable(true)
+                        .label(t.close)
+                        .size(20.0, 20.0)
+                        .center()
+                        .radius(4.0)
+                        .hover(p.hover)
+                        .on_press(|s: &mut State| {
+                            if let Some(search) = &mut s.search {
+                                search.scope = None;
+                            }
+                            s.search_changed();
+                        })
+                        .child(icon(&icons::CLOSE, 11.0).color(p.faint)),
+                ),
+        );
+    }
 
     if query.is_empty() {
         let tags = s.all_tags();
